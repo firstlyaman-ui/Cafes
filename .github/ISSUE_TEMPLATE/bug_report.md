@@ -1,8 +1,8 @@
 ---
 name: Bug report
-about: Something broken in CafeQR / CafeQred
-title: '[bug] '
-labels: bug
+description: Something broken in CafeQR / CafeQred
+title: "[bug] "
+labels: ["bug"]
 ---
 
 **Role** (customer / staff / owner):
