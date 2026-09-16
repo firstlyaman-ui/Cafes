@@ -1,4 +1,18 @@
-# CafeQred
+# CafeQR / CafeQred
+
+Open-source **QR table menu + cash ordering** for small cafés.
+
+| | |
+|---|---|
+| **Live customer** | https://cafeqred.vercel.app |
+| **Staff** | https://cafeqred-staff.vercel.app |
+| **Owner** | https://cafeqred-owner.vercel.app |
+| **API** | https://cafeqred-api.vercel.app |
+| **License** | MIT |
+
+Stack: Expo (TypeScript) · Express · Neon Postgres · Vercel
+
+---
 
 QR table menu + cash ordering for small cafes. This monorepo has two parts:
 
