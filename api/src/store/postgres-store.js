@@ -1,6 +1,15 @@
 /** PostgresStore — durable store when DATABASE_URL is set (Neon / Vercel Postgres / any Postgres). */
 
 const { Pool } = require("pg");
+const { runMigrations, pgSql, orderItemArgs, ORDER_ITEM_INSERT } = require("../migrations");
+const { linesToOrderItems, toMinor } = require("../money");
+
+/** Order columns that a status change may set besides the status itself. */
+const STATUS_EXTRA_COLS = ["paid_at", "payment_method", "paid_by", "ready_at", "closed_at", "cancelled_at"];
+
+function numOrNull(v) {
+  return v === undefined || v === null || v === "" ? null : Number(v);
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS cafes (
@@ -126,6 +135,7 @@ function normalizeItem(row) {
     has_extra_shot: Number(row.has_extra_shot),
     active: Number(row.active),
     available: Number(row.available),
+    cost: numOrNull(row.cost),
   };
 }
 
@@ -142,6 +152,14 @@ function normalizeOrder(row) {
     updated_at: Number(row.updated_at),
     status_at: Number(row.status_at) || 0,
     confirm_tries: Number(row.confirm_tries) || 0,
+    tax_rate: numOrNull(row.tax_rate),
+    subtotal_minor: numOrNull(row.subtotal_minor),
+    tax_minor: numOrNull(row.tax_minor),
+    total_minor: numOrNull(row.total_minor),
+    paid_at: numOrNull(row.paid_at),
+    ready_at: numOrNull(row.ready_at),
+    closed_at: numOrNull(row.closed_at),
+    cancelled_at: numOrNull(row.cancelled_at),
   };
 }
 
@@ -491,8 +509,8 @@ class PostgresStore {
 
   async createItem(row) {
     await this.query(
-      `INSERT INTO items (id, cafe_id, category_id, name, description, price, prep_minutes, tags, image, has_milk, has_extra_shot, modifiers, active, available)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      `INSERT INTO items (id, cafe_id, category_id, name, description, price, prep_minutes, tags, image, has_milk, has_extra_shot, modifiers, active, available, cost)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         row.id,
         row.cafe_id,
@@ -508,6 +526,7 @@ class PostgresStore {
         typeof row.modifiers === "string" ? row.modifiers : JSON.stringify(row.modifiers || []),
         row.active ?? 1,
         row.available ?? 1,
+        row.cost === undefined ? null : row.cost,
       ]
     );
     const { rows } = await this.query("SELECT * FROM items WHERE id = $1", [row.id]);
@@ -520,8 +539,8 @@ class PostgresStore {
     await this.query(
       `UPDATE items SET
         category_id = $1, name = $2, description = $3, price = $4, prep_minutes = $5,
-        tags = $6, image = $7, has_milk = $8, has_extra_shot = $9, modifiers = $10, active = $11, available = $12
-       WHERE id = $13`,
+        tags = $6, image = $7, has_milk = $8, has_extra_shot = $9, modifiers = $10, active = $11, available = $12, cost = $13
+       WHERE id = $14`,
       [
         fields.category_id,
         fields.name,
@@ -535,6 +554,7 @@ class PostgresStore {
         typeof fields.modifiers === "string" ? fields.modifiers : JSON.stringify(fields.modifiers || []),
         fields.active,
         fields.available,
+        fields.cost === undefined ? row.cost ?? null : fields.cost,
         id,
       ]
     );
@@ -557,7 +577,12 @@ class PostgresStore {
       args.push(Number(opts.from));
       where.push(`created_at >= $${args.length}`);
     }
-    const limit = Math.max(1, Math.min(2000, Number(opts.limit) || 2000));
+    if (Number(opts.to) > 0) {
+      args.push(Number(opts.to));
+      where.push(`created_at < $${args.length}`);
+    }
+    const cap = opts.all ? 100000 : 2000;
+    const limit = Math.max(1, Math.min(cap, Number(opts.limit) || cap));
     const { rows } = await this.query(
       `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ${limit}`,
       args
@@ -575,9 +600,14 @@ class PostgresStore {
   }
 
   async setOrderStatus(id, cafeId, fields) {
+    const extra = STATUS_EXTRA_COLS.filter((c) => Object.prototype.hasOwnProperty.call(fields, c));
     await this.query(
-      `UPDATE orders SET status = $1, prev_status = $2, status_at = $3, cancel_reason = $4, cancelled_by = $5, updated_at = $6
-       WHERE id = $7 AND cafe_id = $8`,
+      pgSql(
+        `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?${extra
+          .map((c) => `, ${c} = ?`)
+          .join("")}
+         WHERE id = ? AND cafe_id = ?`
+      ),
       [
         fields.status,
         fields.prev_status ?? "",
@@ -585,6 +615,7 @@ class PostgresStore {
         fields.cancel_reason ?? "",
         fields.cancelled_by ?? "",
         fields.updated_at,
+        ...extra.map((c) => (fields[c] === undefined ? null : fields[c])),
         id,
         cafeId,
       ]
@@ -638,33 +669,84 @@ class PostgresStore {
   }
 
   async createOrder(row) {
-    await this.query(
-      `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-      [
-        row.id,
-        row.cafe_id,
-        row.table_no,
-        row.guest_name,
-        row.phone ?? "",
-        row.notes ?? "",
-        typeof row.items === "string" ? row.items : JSON.stringify(row.items || []),
-        row.subtotal,
-        row.tax,
-        row.tax_name ?? "",
-        row.total,
-        row.status ?? "new",
-        row.estimated_wait ?? 5,
-        row.confirm_code ?? "",
-        row.dining_option ?? "dine_in",
-        row.created_at,
-        row.updated_at,
-        row.client_key || null,
-        row.created_at,
-      ]
-    );
+    const lines = typeof row.items === "string" ? JSON.parse(row.items || "[]") : row.items || [];
+    const itemRows = (
+      await this.query("SELECT id, name, category_id, cost, modifiers FROM items WHERE cafe_id = $1", [row.cafe_id])
+    ).rows;
+    const itemInfo = Object.fromEntries(itemRows.map((i) => [i.id, i]));
+    // The order and its item rows are written together or not at all.
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at,
+           tax_rate, subtotal_minor, tax_minor, total_minor)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+        [
+          row.id,
+          row.cafe_id,
+          row.table_no,
+          row.guest_name,
+          row.phone ?? "",
+          row.notes ?? "",
+          JSON.stringify(lines),
+          row.subtotal,
+          row.tax,
+          row.tax_name ?? "",
+          row.total,
+          row.status ?? "new",
+          row.estimated_wait ?? 5,
+          row.confirm_code ?? "",
+          row.dining_option ?? "dine_in",
+          row.created_at,
+          row.updated_at,
+          row.client_key || null,
+          row.created_at,
+          row.tax_rate ?? null,
+          toMinor(row.subtotal),
+          toMinor(row.tax),
+          toMinor(row.total),
+        ]
+      );
+      const insert = pgSql(ORDER_ITEM_INSERT);
+      for (const r of linesToOrderItems(lines, { orderId: row.id, cafeId: row.cafe_id, createdAt: row.created_at, itemInfo })) {
+        await client.query(insert, orderItemArgs(r));
+      }
+      await client.query("COMMIT");
+    } catch (e) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (_) {}
+      throw e;
+    } finally {
+      client.release();
+    }
     const { rows } = await this.query("SELECT * FROM orders WHERE id = $1", [row.id]);
     return normalizeOrder(rows[0]);
+  }
+
+  /** Item rows of orders placed in [from, to). */
+  async listOrderItems(cafeId, { from = 0, to = 0 } = {}) {
+    const where = ["cafe_id = $1"];
+    const args = [cafeId];
+    if (from > 0) {
+      args.push(from);
+      where.push(`created_at >= $${args.length}`);
+    }
+    if (to > 0) {
+      args.push(to);
+      where.push(`created_at < $${args.length}`);
+    }
+    const { rows } = await this.query(`SELECT * FROM order_items WHERE ${where.join(" AND ")}`, args);
+    return rows.map((r) => ({
+      ...r,
+      qty: Number(r.qty),
+      unit_price_minor: Number(r.unit_price_minor),
+      line_total_minor: Number(r.line_total_minor),
+      unit_cost_minor: numOrNull(r.unit_cost_minor),
+      has_addon: Number(r.has_addon) || 0,
+      created_at: Number(r.created_at),
+    }));
   }
 
   async updateOrderStatus(id, cafeId, status, updatedAt) {
@@ -692,6 +774,12 @@ async function createPostgresStore(connectionString) {
   });
   const store = new PostgresStore(pool);
   await store.migrate();
+  await runMigrations({
+    dialect: "postgres",
+    exec: (sql) => store.query(sql),
+    all: async (sql, args = []) => (await store.query(pgSql(sql), args)).rows,
+    run: (sql, args = []) => store.query(pgSql(sql), args),
+  });
   console.log("[db] postgres @ DATABASE_URL");
   return store;
 }

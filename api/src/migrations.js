@@ -1,0 +1,193 @@
+/**
+ * Numbered database migrations that each run once.
+ *
+ * Older columns are still added by the additive checks in db.js and
+ * postgres-store.js. Everything from Phase 2 on lives here, recorded in the
+ * schema_migrations table so a cold start doesn't repeat the work.
+ *
+ * Each migration lists SQL for both databases and may have a backfill step.
+ * A backfill gets a tiny driver with all(sql, args) and run(sql, args) that
+ * takes "?" placeholders on both databases.
+ */
+
+const { linesToOrderItems, toMinor } = require("./money");
+
+/** Ignore "column already exists" so a half-applied migration can finish. */
+function isAlreadyThere(err) {
+  const msg = String((err && err.message) || err || "").toLowerCase();
+  return msg.includes("duplicate column") || msg.includes("already exists");
+}
+
+const MIGRATIONS = [
+  {
+    version: 1,
+    name: "order money in paise, payment details, tax snapshot, order_items, item cost",
+    sqlite: [
+      "ALTER TABLE orders ADD COLUMN tax_rate REAL",
+      "ALTER TABLE orders ADD COLUMN subtotal_minor INTEGER",
+      "ALTER TABLE orders ADD COLUMN tax_minor INTEGER",
+      "ALTER TABLE orders ADD COLUMN total_minor INTEGER",
+      "ALTER TABLE orders ADD COLUMN paid_at INTEGER",
+      "ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN paid_by TEXT DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN ready_at INTEGER",
+      "ALTER TABLE orders ADD COLUMN closed_at INTEGER",
+      "ALTER TABLE orders ADD COLUMN cancelled_at INTEGER",
+      "ALTER TABLE items ADD COLUMN cost REAL",
+      `CREATE TABLE IF NOT EXISTS order_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id TEXT NOT NULL,
+        cafe_id INTEGER NOT NULL,
+        item_id TEXT NOT NULL,
+        category_id TEXT DEFAULT '',
+        name TEXT NOT NULL,
+        qty INTEGER NOT NULL,
+        unit_price_minor INTEGER NOT NULL,
+        line_total_minor INTEGER NOT NULL,
+        unit_cost_minor INTEGER,
+        options TEXT DEFAULT '',
+        selections TEXT DEFAULT '[]',
+        has_addon INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id)",
+      "CREATE INDEX IF NOT EXISTS idx_order_items_cafe_created ON order_items(cafe_id, created_at)",
+      "CREATE INDEX IF NOT EXISTS idx_orders_cafe_status ON orders(cafe_id, status)",
+      "CREATE INDEX IF NOT EXISTS idx_orders_cafe_paid ON orders(cafe_id, paid_at)",
+    ],
+    postgres: [
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_rate DOUBLE PRECISION",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS subtotal_minor BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_minor BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_minor BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_by TEXT DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS closed_at BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_at BIGINT",
+      "ALTER TABLE items ADD COLUMN IF NOT EXISTS cost DOUBLE PRECISION",
+      `CREATE TABLE IF NOT EXISTS order_items (
+        id BIGSERIAL PRIMARY KEY,
+        order_id TEXT NOT NULL,
+        cafe_id INTEGER NOT NULL,
+        item_id TEXT NOT NULL,
+        category_id TEXT DEFAULT '',
+        name TEXT NOT NULL,
+        qty INTEGER NOT NULL,
+        unit_price_minor BIGINT NOT NULL,
+        line_total_minor BIGINT NOT NULL,
+        unit_cost_minor BIGINT,
+        options TEXT DEFAULT '',
+        selections TEXT DEFAULT '[]',
+        has_addon INTEGER DEFAULT 0,
+        created_at BIGINT NOT NULL
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id)",
+      "CREATE INDEX IF NOT EXISTS idx_order_items_cafe_created ON order_items(cafe_id, created_at)",
+      "CREATE INDEX IF NOT EXISTS idx_orders_cafe_status ON orders(cafe_id, status)",
+      "CREATE INDEX IF NOT EXISTS idx_orders_cafe_paid ON orders(cafe_id, paid_at)",
+    ],
+    async backfill(db) {
+      const cafes = await db.all("SELECT id, tax_rate FROM cafes");
+      const rateFor = Object.fromEntries(cafes.map((c) => [c.id, Number(c.tax_rate) || 0]));
+      const items = await db.all("SELECT id, category_id, cost FROM items");
+      const itemInfo = Object.fromEntries(items.map((i) => [i.id, i]));
+      const orders = await db.all(
+        "SELECT id, cafe_id, items, subtotal, tax, total, status, status_at, updated_at, created_at FROM orders WHERE subtotal_minor IS NULL"
+      );
+      for (const o of orders) {
+        const status = String(o.status || "new");
+        // Before this change every order was paid in cash when staff approved it.
+        const paidAt = status === "new" || status === "cancelled" ? null : Number(o.status_at) || Number(o.updated_at) || null;
+        await db.run(
+          `UPDATE orders SET subtotal_minor = ?, tax_minor = ?, total_minor = ?, tax_rate = ?,
+             paid_at = ?, payment_method = ?, cancelled_at = ?
+           WHERE id = ?`,
+          [
+            toMinor(o.subtotal),
+            toMinor(o.tax),
+            toMinor(o.total),
+            rateFor[o.cafe_id] ?? 0,
+            paidAt,
+            paidAt ? "cash" : "",
+            status === "cancelled" ? Number(o.status_at) || Number(o.updated_at) || null : null,
+            o.id,
+          ]
+        );
+        let lines = [];
+        try {
+          lines = typeof o.items === "string" ? JSON.parse(o.items || "[]") : o.items || [];
+        } catch (_) {
+          lines = [];
+        }
+        const have = await db.all("SELECT id FROM order_items WHERE order_id = ? LIMIT 1", [o.id]);
+        if (have.length) continue;
+        for (const r of linesToOrderItems(lines, { orderId: o.id, cafeId: o.cafe_id, createdAt: Number(o.created_at) || 0, itemInfo })) {
+          await db.run(
+            `INSERT INTO order_items (order_id, cafe_id, item_id, category_id, name, qty, unit_price_minor, line_total_minor, unit_cost_minor, options, selections, has_addon, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            orderItemArgs(r)
+          );
+        }
+      }
+    },
+  },
+];
+
+function orderItemArgs(r) {
+  return [
+    r.order_id,
+    r.cafe_id,
+    r.item_id,
+    r.category_id,
+    r.name,
+    r.qty,
+    r.unit_price_minor,
+    r.line_total_minor,
+    r.unit_cost_minor,
+    r.options,
+    r.selections,
+    r.has_addon,
+    r.created_at,
+  ];
+}
+
+const ORDER_ITEM_INSERT = `INSERT INTO order_items (order_id, cafe_id, item_id, category_id, name, qty, unit_price_minor, line_total_minor, unit_cost_minor, options, selections, has_addon, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/** Turn "?" placeholders into $1, $2… for Postgres. */
+function pgSql(sql) {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+}
+
+/**
+ * Run every migration newer than the database's recorded version.
+ * driver: { dialect: "sqlite" | "postgres", exec(sql), all(sql, args), run(sql, args) }
+ */
+async function runMigrations(driver) {
+  await driver.exec(
+    driver.dialect === "postgres"
+      ? "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at BIGINT)"
+      : "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at INTEGER)"
+  );
+  const done = new Set((await driver.all("SELECT version FROM schema_migrations")).map((r) => Number(r.version)));
+  const applied = [];
+  for (const m of MIGRATIONS) {
+    if (done.has(m.version)) continue;
+    for (const sql of m[driver.dialect]) {
+      try {
+        await driver.exec(sql);
+      } catch (e) {
+        if (!isAlreadyThere(e)) throw e;
+      }
+    }
+    if (m.backfill) await m.backfill(driver);
+    await driver.run("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)", [m.version, m.name, Date.now()]);
+    applied.push(m.version);
+  }
+  return applied;
+}
+
+module.exports = { MIGRATIONS, runMigrations, pgSql, orderItemArgs, ORDER_ITEM_INSERT };

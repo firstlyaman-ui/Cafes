@@ -1,6 +1,11 @@
 /** SqliteStore — wraps better-sqlite3 / sql.js adapter from ../db.js */
 
 const { getDb } = require("../db");
+const { runMigrations, orderItemArgs, ORDER_ITEM_INSERT } = require("../migrations");
+const { linesToOrderItems, toMinor } = require("../money");
+
+/** Order columns that a status change may set besides the status itself. */
+const STATUS_EXTRA_COLS = ["paid_at", "payment_method", "paid_by", "ready_at", "closed_at", "cancelled_at"];
 
 class SqliteStore {
   constructor(db) {
@@ -233,8 +238,8 @@ class SqliteStore {
   async createItem(row) {
     this.db
       .prepare(
-        `INSERT INTO items (id, cafe_id, category_id, name, description, price, prep_minutes, tags, image, has_milk, has_extra_shot, modifiers, active, available)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO items (id, cafe_id, category_id, name, description, price, prep_minutes, tags, image, has_milk, has_extra_shot, modifiers, active, available, cost)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         row.id,
@@ -250,7 +255,8 @@ class SqliteStore {
         row.has_extra_shot ?? 0,
         typeof row.modifiers === "string" ? row.modifiers : JSON.stringify(row.modifiers || []),
         row.active ?? 1,
-        row.available ?? 1
+        row.available ?? 1,
+        row.cost === undefined ? null : row.cost
       );
     return this.db.prepare("SELECT * FROM items WHERE id = ?").get(row.id);
   }
@@ -262,7 +268,7 @@ class SqliteStore {
       .prepare(
         `UPDATE items SET
           category_id = ?, name = ?, description = ?, price = ?, prep_minutes = ?,
-          tags = ?, image = ?, has_milk = ?, has_extra_shot = ?, modifiers = ?, active = ?, available = ?
+          tags = ?, image = ?, has_milk = ?, has_extra_shot = ?, modifiers = ?, active = ?, available = ?, cost = ?
          WHERE id = ?`
       )
       .run(
@@ -278,6 +284,7 @@ class SqliteStore {
         typeof fields.modifiers === "string" ? fields.modifiers : JSON.stringify(fields.modifiers || []),
         fields.active,
         fields.available,
+        fields.cost === undefined ? row.cost ?? null : fields.cost,
         id
       );
     return this.db.prepare("SELECT * FROM items WHERE id = ?").get(id);
@@ -303,7 +310,12 @@ class SqliteStore {
       where.push("created_at >= ?");
       args.push(Number(opts.from));
     }
-    const limit = Math.max(1, Math.min(2000, Number(opts.limit) || 2000));
+    if (Number(opts.to) > 0) {
+      where.push("created_at < ?");
+      args.push(Number(opts.to));
+    }
+    const cap = opts.all ? 100000 : 2000;
+    const limit = Math.max(1, Math.min(cap, Number(opts.limit) || cap));
     return this.db
       .prepare(`SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ${limit}`)
       .all(...args);
@@ -318,9 +330,12 @@ class SqliteStore {
 
   /** Update status and its bookkeeping in one write. */
   async setOrderStatus(id, cafeId, fields) {
+    const extra = STATUS_EXTRA_COLS.filter((c) => Object.prototype.hasOwnProperty.call(fields, c));
     this.db
       .prepare(
-        `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?
+        `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?${extra
+          .map((c) => `, ${c} = ?`)
+          .join("")}
          WHERE id = ? AND cafe_id = ?`
       )
       .run(
@@ -330,6 +345,7 @@ class SqliteStore {
         fields.cancel_reason ?? "",
         fields.cancelled_by ?? "",
         fields.updated_at,
+        ...extra.map((c) => (fields[c] === undefined ? null : fields[c])),
         id,
         cafeId
       );
@@ -370,33 +386,65 @@ class SqliteStore {
   }
 
   async createOrder(row) {
-    this.db
-      .prepare(
-        `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        row.id,
-        row.cafe_id,
-        row.table_no,
-        row.guest_name,
-        row.phone ?? "",
-        row.notes ?? "",
-        typeof row.items === "string" ? row.items : JSON.stringify(row.items || []),
-        row.subtotal,
-        row.tax,
-        row.tax_name ?? "",
-        row.total,
-        row.status ?? "new",
-        row.estimated_wait ?? 5,
-        row.confirm_code ?? "",
-        row.dining_option ?? "dine_in",
-        row.created_at,
-        row.updated_at,
-        row.client_key || null,
-        row.created_at
-      );
+    const lines = typeof row.items === "string" ? JSON.parse(row.items || "[]") : row.items || [];
+    const itemRows = this.db.prepare("SELECT id, name, category_id, cost, modifiers FROM items WHERE cafe_id = ?").all(row.cafe_id);
+    const itemInfo = Object.fromEntries(itemRows.map((i) => [i.id, i]));
+    const write = () => {
+      this.db
+        .prepare(
+          `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at,
+             tax_rate, subtotal_minor, tax_minor, total_minor)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          row.id,
+          row.cafe_id,
+          row.table_no,
+          row.guest_name,
+          row.phone ?? "",
+          row.notes ?? "",
+          JSON.stringify(lines),
+          row.subtotal,
+          row.tax,
+          row.tax_name ?? "",
+          row.total,
+          row.status ?? "new",
+          row.estimated_wait ?? 5,
+          row.confirm_code ?? "",
+          row.dining_option ?? "dine_in",
+          row.created_at,
+          row.updated_at,
+          row.client_key || null,
+          row.created_at,
+          row.tax_rate ?? null,
+          toMinor(row.subtotal),
+          toMinor(row.tax),
+          toMinor(row.total)
+        );
+      const ins = this.db.prepare(ORDER_ITEM_INSERT);
+      for (const r of linesToOrderItems(lines, { orderId: row.id, cafeId: row.cafe_id, createdAt: row.created_at, itemInfo })) {
+        ins.run(...orderItemArgs(r));
+      }
+    };
+    // The order and its item rows are written together or not at all.
+    if (typeof this.db.transaction === "function") this.db.transaction(write);
+    else write();
     return this.db.prepare("SELECT * FROM orders WHERE id = ?").get(row.id);
+  }
+
+  /** Item rows of orders placed in [from, to). */
+  async listOrderItems(cafeId, { from = 0, to = 0 } = {}) {
+    const where = ["cafe_id = ?"];
+    const args = [cafeId];
+    if (from > 0) {
+      where.push("created_at >= ?");
+      args.push(from);
+    }
+    if (to > 0) {
+      where.push("created_at < ?");
+      args.push(to);
+    }
+    return this.db.prepare(`SELECT * FROM order_items WHERE ${where.join(" AND ")}`).all(...args);
   }
 
   async updateOrderStatus(id, cafeId, status, updatedAt) {
@@ -411,6 +459,12 @@ class SqliteStore {
 
 async function createSqliteStore() {
   const db = await getDb();
+  await runMigrations({
+    dialect: "sqlite",
+    exec: async (sql) => db.exec(sql),
+    all: async (sql, args = []) => db.prepare(sql).all(...args),
+    run: async (sql, args = []) => db.prepare(sql).run(...args),
+  });
   return new SqliteStore(db);
 }
 

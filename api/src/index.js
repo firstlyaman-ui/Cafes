@@ -19,6 +19,7 @@ const { safeEqualStr, validateNewPin, createRateLimiter } = require("./security"
 const { scanMenuImage } = require("./menuScan");
 const { hashPassword, verifyPassword, defaultCredsForSlug, DEMO_PASS, DEMO_USERS } = require("./auth");
 const session = require("./session");
+const { buildReport, ordersCsv, localDayStart } = require("./reports");
 const {
   defaultSurcharges,
   cafeAltMilkPrice,
@@ -122,7 +123,12 @@ function mapCategory(row) {
   return { id: row.id, name: row.name, sort: row.sort };
 }
 
-function mapItem(row) {
+/** What the item costs the cafe: owner views only, never in the guest menu. */
+function itemCost(row) {
+  return row.cost === undefined || row.cost === null || row.cost === "" ? null : Number(row.cost);
+}
+
+function mapItem(row, { withCost = false } = {}) {
   let tags = [];
   try {
     tags = JSON.parse(row.tags || "[]");
@@ -142,7 +148,15 @@ function mapItem(row) {
     modifiers,
     active: row.active === undefined ? true : !!row.active,
     available: row.available === undefined || row.available === null ? true : !!row.available,
+    ...(withCost ? { cost: itemCost(row) } : {}),
   };
+}
+
+function parseCost(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined;
 }
 
 function mapOrder(row) {
@@ -179,7 +193,33 @@ function mapOrder(row) {
       row.prev_status && Number(row.status_at) ? Number(row.status_at) + 60 * 1000 : 0,
     cancelReason: row.cancel_reason || "",
     cancelledBy: row.cancelled_by || "",
+    taxRate: row.tax_rate === undefined || row.tax_rate === null ? null : Number(row.tax_rate),
+    paidAt: Number(row.paid_at) || 0,
+    paymentMethod: row.payment_method || "",
+    readyAt: Number(row.ready_at) || 0,
+    closedAt: Number(row.closed_at) || 0,
+    cancelledAt: Number(row.cancelled_at) || 0,
   };
+}
+
+/**
+ * Timestamps and payment details that go with moving an order to a status,
+ * and the ones to clear when that move is undone.
+ */
+function statusStamps(next, now, extra = {}) {
+  if (next === "preparing") return { paid_at: now, payment_method: extra.paymentMethod || "cash", paid_by: extra.by || "staff" };
+  if (next === "ready") return { ready_at: now };
+  if (next === "paid") return { closed_at: now };
+  if (next === "cancelled") return { cancelled_at: now };
+  return {};
+}
+
+function clearStamps(undone) {
+  if (undone === "preparing") return { paid_at: null, payment_method: "", paid_by: "" };
+  if (undone === "ready") return { ready_at: null };
+  if (undone === "paid") return { closed_at: null };
+  if (undone === "cancelled") return { cancelled_at: null };
+  return {};
 }
 
 function resolveItemModifiersAndFlags(b, row, cafe) {
@@ -923,6 +963,17 @@ async function createApp() {
     })
   );
 
+  /** Owner only: what each item costs to make, for margins in the reports. */
+  app.get(
+    "/cafes/:slug/item-costs",
+    wrap(async (req, res) => {
+      const cafe = await requireOwner(store, req, res, req.params.slug);
+      if (!cafe) return;
+      const rows = await store.listItems(cafe.id);
+      res.json(Object.fromEntries(rows.map((r) => [r.id, itemCost(r)])));
+    })
+  );
+
   app.post(
     "/cafes/:slug/items",
     wrap(async (req, res) => {
@@ -956,9 +1007,10 @@ async function createApp() {
         modifiers: serializeModifiers(resolved.modifiers),
         active: b.active === false ? 0 : 1,
         available,
+        cost: parseCost(b.cost) ?? null,
       });
       await store.touchCafe(cafe.id);
-      res.status(201).json(mapItem(row));
+      res.status(201).json(mapItem(row, { withCost: true }));
     })
   );
 
@@ -1007,9 +1059,10 @@ async function createApp() {
         modifiers: serializeModifiers(resolved.modifiers),
         active: b.active !== undefined ? (b.active ? 1 : 0) : row.active,
         available,
+        cost: parseCost(b.cost),
       });
       await store.touchCafe(cafe.id);
-      res.json(mapItem(updated));
+      res.json(mapItem(updated, { withCost: true }));
     })
   );
 
@@ -1145,6 +1198,7 @@ async function createApp() {
         subtotal: priced.subtotal,
         tax: priced.tax,
         tax_name: priced.taxName,
+        tax_rate: priced.taxRate,
         total: priced.total,
         status: "new",
         estimated_wait: Math.max(2, wait),
@@ -1213,6 +1267,7 @@ async function createApp() {
           cancel_reason: prev === "cancelled" ? row.cancel_reason : "",
           cancelled_by: prev === "cancelled" ? row.cancelled_by : "",
           updated_at: now,
+          ...clearStamps(current),
         });
         return res.json(mapOrder(updated));
       }
@@ -1248,6 +1303,7 @@ async function createApp() {
           cancel_reason: reason,
           cancelled_by: by,
           updated_at: now,
+          ...statusStamps("cancelled", now),
         });
         return res.json(mapOrder(updated));
       }
@@ -1260,6 +1316,11 @@ async function createApp() {
       if (STATUS_ORDER.indexOf(next) <= STATUS_ORDER.indexOf(current)) {
         return sendError(res, 409, "STATUS_BACKWARD", "Orders only move forward. Use undo within a minute.");
       }
+      // Skipping a step (e.g. new straight to ready) still records that payment was taken.
+      const stamps = {};
+      for (const s of STATUS_ORDER.slice(STATUS_ORDER.indexOf(current) + 1, STATUS_ORDER.indexOf(next) + 1)) {
+        Object.assign(stamps, statusStamps(s, now, { paymentMethod: body.paymentMethod, by: staff.role || "staff" }));
+      }
       const updated = await store.setOrderStatus(row.id, cafe.id, {
         status: next,
         prev_status: current,
@@ -1267,6 +1328,7 @@ async function createApp() {
         cancel_reason: "",
         cancelled_by: "",
         updated_at: now,
+        ...stamps,
       });
       res.json(mapOrder(updated));
     })
@@ -1290,6 +1352,7 @@ async function createApp() {
           cancel_reason: "Removed by staff",
           cancelled_by: "staff",
           updated_at: now,
+          ...statusStamps("cancelled", now),
         });
       }
       res.json({ ok: true, kept: true });
@@ -1313,6 +1376,65 @@ async function createApp() {
       if (c === "locked") return sendError(res, 403, "CONFIRM_LOCKED", "Too many wrong codes. Please ask staff.");
       if (c !== "ok") return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide ?confirm= code or staff sign-in");
       res.json(mapOrder(row));
+    })
+  );
+
+  /**
+   * Owner reports for a date range. Query: from, to (ms, to is exclusive) and
+   * tz (minutes ahead of UTC, default 330 for India). With no range, today.
+   */
+  function reportRange(q) {
+    const tz = Number.isFinite(Number(q.tz)) ? Math.max(-720, Math.min(840, Math.round(Number(q.tz)))) : 330;
+    const now = Date.now();
+    let from = Number(q.from) || 0;
+    let to = Number(q.to) || 0;
+    if (!from) from = localDayStart(now, tz);
+    if (!to || to <= from) to = from + 24 * 60 * 60 * 1000;
+    // Keep one report to a year at most.
+    to = Math.min(to, from + 366 * 24 * 60 * 60 * 1000);
+    return { from, to, tz };
+  }
+
+  app.get(
+    "/cafes/:slug/reports",
+    wrap(async (req, res) => {
+      const cafe = await requireOwner(store, req, res, req.params.slug);
+      if (!cafe) return;
+      const { from, to, tz } = reportRange(req.query || {});
+      const week = 7 * 24 * 60 * 60 * 1000;
+      const [orders, prevOrders, items, menu, categories, earlier] = await Promise.all([
+        store.listOrders(cafe.id, { from, to, all: true }),
+        store.listOrders(cafe.id, { from: from - week, to: to - week, all: true }),
+        store.listOrderItems(cafe.id, { from, to }),
+        store.listItems(cafe.id),
+        store.listCategories(cafe.id),
+        store.listOrders(cafe.id, { to: from, all: true }),
+      ]);
+      const earlierPhones = new Set(
+        earlier.map((o) => String(o.phone || "").replace(/\D/g, "")).filter((p) => p.length >= 8)
+      );
+      res.set("Cache-Control", "no-store");
+      res.json(
+        buildReport({ cafe, from, to, tzOffsetMin: tz, orders, prevOrders, items, menu, categories, earlierPhones })
+      );
+    })
+  );
+
+  app.get(
+    "/cafes/:slug/reports/orders.csv",
+    wrap(async (req, res) => {
+      const cafe = await requireOwner(store, req, res, req.params.slug);
+      if (!cafe) return;
+      const { from, to, tz } = reportRange(req.query || {});
+      const [orders, items] = await Promise.all([
+        store.listOrders(cafe.id, { from, to, all: true }),
+        store.listOrderItems(cafe.id, { from, to }),
+      ]);
+      const day = new Date(from + tz * 60 * 1000).toISOString().slice(0, 10);
+      res.set("Cache-Control", "no-store");
+      res.set("Content-Type", "text/csv; charset=utf-8");
+      res.set("Content-Disposition", `attachment; filename="${cafe.slug}-orders-${day}.csv"`);
+      res.send(ordersCsv(orders, items, tz));
     })
   );
 

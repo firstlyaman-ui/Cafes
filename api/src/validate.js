@@ -106,6 +106,8 @@ const itemSchema = z.object({
   modifiers: z.array(modifierGroupSchema).optional(),
   active: z.boolean().optional(),
   available: z.union([z.boolean(), z.number()]).optional(),
+  /** What the item costs the cafe to make (owner only, never shown to guests). Null clears it. */
+  cost: z.union([z.number(), z.string(), z.null()]).optional(),
 }).passthrough();
 
 const orderLineSchema = z.object({
@@ -161,6 +163,8 @@ const patchOrderSchema = z
     confirm: z.string().optional(),
     confirmCode: z.string().optional(),
     confirm_code: z.string().optional(),
+    /** How the guest paid, recorded when staff take payment (new → preparing). */
+    paymentMethod: z.enum(["cash", "upi", "card"]).optional(),
   })
   .refine((v) => v.undo === true || !!v.status, { message: "status or undo required", path: ["status"] });
 
