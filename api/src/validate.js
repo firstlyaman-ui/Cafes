@@ -83,6 +83,8 @@ const patchCafeSchema = z.object({
   last_call_minutes: z.union([z.number(), z.string()]).optional(),
   // A UPI ID looks like name@bank. Empty string clears it.
   acceptOrders: z.boolean().optional(),
+  // Dine-in guests pay once at the end of their visit, on one bill per table.
+  payAtEnd: z.boolean().optional(),
   // Stamp card: 0 turns it off; otherwise paid orders needed for a free item.
   stampsGoal: z.number().int().min(0).max(30).optional(),
   // Most a free item can be worth; 0 means any item.

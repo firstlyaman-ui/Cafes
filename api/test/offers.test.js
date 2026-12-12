@@ -62,7 +62,7 @@ test("promo code: owner makes it, guest checks it, order gets the discount befor
 test("stamp card: paid orders earn stamps and the reward gives the cheapest item free once", async () => {
   {
     const h = await ownerHeaders(srv, "10.9.6.3");
-    const set = await srv.call("PATCH", "/cafes/velvet-bean", { body: { stampsGoal: 2 }, headers: h });
+    const set = await srv.call("PATCH", "/cafes/velvet-bean", { body: { stampsGoal: 2, payAtEnd: false }, headers: h });
     assert.strictEqual(set.status, 200, JSON.stringify(set.data));
     assert.strictEqual(set.data.stampsGoal ?? set.data.cafe?.stampsGoal, 2);
 

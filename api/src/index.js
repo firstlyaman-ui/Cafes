@@ -20,6 +20,7 @@ const { safeEqualStr, validateNewPin, createRateLimiter } = require("./security"
 const { scanMenuImage } = require("./menuScan");
 const { hashPassword, verifyPassword, defaultCredsForSlug, DEMO_PASS, DEMO_USERS } = require("./auth");
 const session = require("./session");
+const tabs = require("./tabs");
 const { buildReport, ordersCsv, localDayStart } = require("./reports");
 const offers = require("./offers");
 const {
@@ -118,6 +119,7 @@ function mapCafe(row) {
         : Number(row.last_call_ends_at),
     upiId: row.upi_id || "",
     acceptOrders: row.accept_orders === undefined || row.accept_orders === null ? true : !!Number(row.accept_orders),
+    payAtEnd: tabs.payAtEndOn(row),
     gstin: row.gstin || "",
     fssai: row.fssai || "",
     reviewUrl: row.review_url || "",
@@ -248,6 +250,9 @@ function mapOrder(row) {
     promoCode: row.promo_code || "",
     rewardUsed: !!Number(row.reward_used),
     whatsappOptIn: !!Number(row.whatsapp_opt_in),
+    // Set when the order is on its table's open bill (pay at the end).
+    tabId: row.tab_id || "",
+    tabCode: row.tab_code || "",
   };
 }
 
@@ -256,7 +261,11 @@ function mapOrder(row) {
  * and the ones to clear when that move is undone.
  */
 function statusStamps(next, now, extra = {}) {
-  if (next === "preparing") return { paid_at: now, payment_method: extra.paymentMethod || "cash", paid_by: extra.by || "staff" };
+  if (next === "preparing") {
+    // On a table bill the guest pays at the end, so starting the order takes no payment.
+    if (extra.onTab) return {};
+    return { paid_at: now, payment_method: extra.paymentMethod || "cash", paid_by: extra.by || "staff" };
+  }
   if (next === "ready") return { ready_at: now };
   if (next === "paid") return { closed_at: now };
   if (next === "cancelled") return { cancelled_at: now };
@@ -719,6 +728,7 @@ async function createApp() {
       {
         const extras = {};
         if (b.acceptOrders !== undefined) extras.accept_orders = b.acceptOrders ? 1 : 0;
+        if (b.payAtEnd !== undefined) extras.pay_at_end = b.payAtEnd ? 1 : 0;
         if (b.gstin !== undefined) extras.gstin = b.gstin || null;
         if (b.fssai !== undefined) extras.fssai = b.fssai || null;
         if (b.reviewUrl !== undefined) extras.review_url = b.reviewUrl || null;
@@ -1207,6 +1217,10 @@ async function createApp() {
         await store.setWhatsappOptIn(row.id, cafe.id, true);
         row = { ...row, whatsapp_opt_in: 1 };
       }
+      if (diningOption === "dine_in" && tabs.payAtEndOn(cafe)) {
+        const tab = await tabs.attachToTab(store, cafe, row.id, tableNo, now);
+        if (tab) row = { ...row, tab_id: tab.id, tab_code: tab.code };
+      }
       const acceptOn = cafe.accept_orders === undefined || cafe.accept_orders === null ? true : !!Number(cafe.accept_orders);
       if (!acceptOn) row = (await store.acceptOrder(row.id, cafe.id, "auto", now)) || row;
       res.status(201).json(mapOrder(row));
@@ -1256,6 +1270,9 @@ async function createApp() {
         if (!okStaff) return sendError(res, 401, "INVALID_STAFF_PIN", "Staff sign-in required");
         const prev = String(row.prev_status || "");
         const statusAt = Number(row.status_at) || 0;
+        if (row.tab_id && current === "paid") {
+          return sendError(res, 409, "TAB_ORDER", "This order was paid with its table's bill. Undo it on the bill.");
+        }
         if (!prev || now - statusAt > UNDO_WINDOW_MS) {
           return sendError(res, 409, "UNDO_EXPIRED", "Too late to undo. Ask the owner to fix it.");
         }
@@ -1326,6 +1343,9 @@ async function createApp() {
         if (hasStaffCreds) return sendError(res, staff.status, staff.code, staff.message);
         return sendError(res, 401, "INVALID_STAFF_PIN", "Staff sign-in required");
       }
+      if (row.tab_id && next === "paid") {
+        return sendError(res, 409, "TAB_ORDER", "This order is on its table's bill. Close the bill when the table pays.");
+      }
       // Orders only move forward; a slip is fixed with undo.
       if (STATUS_ORDER.indexOf(next) <= STATUS_ORDER.indexOf(current)) {
         return sendError(res, 409, "STATUS_BACKWARD", "Orders only move forward. Use undo within a minute.");
@@ -1338,7 +1358,7 @@ async function createApp() {
         stamps.accepted_by = staff.role || "staff";
       }
       for (const s of STATUS_ORDER.slice(STATUS_ORDER.indexOf(current) + 1, STATUS_ORDER.indexOf(next) + 1)) {
-        Object.assign(stamps, statusStamps(s, now, { paymentMethod: body.paymentMethod, by: staff.role || "staff" }));
+        Object.assign(stamps, statusStamps(s, now, { paymentMethod: body.paymentMethod, by: staff.role || "staff", onTab: !!row.tab_id }));
       }
       const updated = await store.setOrderStatus(row.id, cafe.id, {
         status: next,
@@ -1350,8 +1370,8 @@ async function createApp() {
         ...stamps,
       }, current);
       if (!updated) return orderChanged(res);
-      // Payment taken: the order gets its GST bill number now.
-      if (current === "new") {
+      // Payment taken: the order gets its GST bill number now. A table bill gets one number when it closes.
+      if (current === "new" && !row.tab_id) {
         await store.assignInvoiceNo(row.id, cafe.id, cafe.slug, now);
         return res.json(mapOrder(await store.getOrder(row.id, cafe.id)));
       }
@@ -1405,6 +1425,8 @@ async function createApp() {
   );
 
   require("./routes/calls").register(app, store, routeDeps);
+
+  tabs.register(app, store, { ...routeDeps, checkRole, mapOrder, safeEqualStr, rateLimitScan, session });
 
   require("./routes/reports").register(app, store, routeDeps);
 

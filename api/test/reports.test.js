@@ -13,6 +13,9 @@ before(async () => {
   owner = o.data.token;
   const s = await srv.call("POST", `/cafes/${SLUG}/verify-staff`, { body: { pin: "1234" }, headers: IP(81) });
   staff = s.data.token;
+  // These tests cover paying first; table bills (pay at the end) are tested in tabs.test.js.
+  const set = await srv.call("PATCH", `/cafes/${SLUG}`, { body: { payAtEnd: false }, headers: asOwner() });
+  assert.equal(set.status, 200);
 });
 after(async () => {
   await srv.close();

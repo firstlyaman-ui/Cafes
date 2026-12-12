@@ -16,7 +16,6 @@ const { z } = require("zod");
 const { sendError, fromZod } = require("./errors");
 const { roundMoney, computeTax } = require("./pricing");
 
-const PAID_STATUSES = ["preparing", "ready", "paid"];
 
 /** Last 10 digits of a mobile number, or "" if it is too short to be one. */
 function phoneKey(raw) {
@@ -91,12 +90,12 @@ async function stampState(store, cafe, key) {
   if (!goal || !key) return { goal, stamps: 0, rewardReady: false };
   // Paid orders earn stamps. A free item counts as used from the moment it is
   // ordered (even before paying), so one reward can't be claimed twice.
-  const inPaid = PAID_STATUSES.map(() => "?").join(", ");
+  // An order on an open table bill isn't paid yet, so it counts once the bill is closed.
   const rows = await store.offersDb.all(
-    `SELECT COALESCE(SUM(CASE WHEN status IN (${inPaid}) THEN 1 ELSE 0 END), 0) AS n,
+    `SELECT COALESCE(SUM(CASE WHEN status <> 'cancelled' AND COALESCE(paid_at, 0) > 0 THEN 1 ELSE 0 END), 0) AS n,
             COALESCE(SUM(CASE WHEN status <> 'cancelled' THEN reward_used ELSE 0 END), 0) AS used
        FROM orders WHERE cafe_id = ? AND phone_key = ?`,
-    [...PAID_STATUSES, cafe.id, key]
+    [cafe.id, key]
   );
   const earned = Number(rows[0]?.n) || 0;
   const used = Number(rows[0]?.used) || 0;

@@ -5,7 +5,7 @@
  */
 
 /** Cafe settings added after the first release, saved one column at a time. */
-const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url", "stamps_goal", "reward_max", "hh_percent", "hh_from", "hh_to", "hh_days", "hh_category"];
+const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url", "stamps_goal", "reward_max", "hh_percent", "hh_from", "hh_to", "hh_days", "hh_category", "pay_at_end"];
 
 const CALL_KINDS = ["waiter", "bill"];
 
@@ -42,6 +42,19 @@ function addSharedMethods(store, db) {
    * Give a paid order its GST bill number, the next in this cafe's financial year,
    * e.g. VB/26-27/00042 (16 characters at most, as GST rules ask). Keeps an existing number.
    */
+  /** The next GST bill number for this cafe and financial year. */
+  store.nextInvoiceNo = async (cafeId, slug, now) => {
+    const fy = financialYear(now);
+    const rows = await db.all(
+      `INSERT INTO invoice_counters (cafe_id, fy, last) VALUES (?, ?, 1)
+        ON CONFLICT (cafe_id, fy) DO UPDATE SET last = invoice_counters.last + 1
+        RETURNING last`,
+      [cafeId, fy]
+    );
+    const n = Number(rows[0] && rows[0].last) || 1;
+    return `${billPrefix(slug)}/${fy}/${String(n).padStart(5, "0")}`.slice(0, 16);
+  };
+
   store.assignInvoiceNo = async (orderId, cafeId, slug, now) => {
     const have = await db.all("SELECT invoice_no FROM orders WHERE id = ? AND cafe_id = ?", [orderId, cafeId]);
     if (!have[0]) return null;

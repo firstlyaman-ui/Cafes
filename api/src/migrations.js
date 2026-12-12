@@ -278,6 +278,50 @@ const MIGRATIONS = [
       "ALTER TABLE items ADD COLUMN IF NOT EXISTS includes TEXT",
     ],
   },
+  {
+    version: 8,
+    name: "Pay at the end: one open bill per table",
+    sqlite: [
+      "ALTER TABLE cafes ADD COLUMN pay_at_end INTEGER NOT NULL DEFAULT 1",
+      `CREATE TABLE IF NOT EXISTS tabs (
+        id TEXT PRIMARY KEY,
+        cafe_id TEXT NOT NULL,
+        table_no TEXT NOT NULL,
+        code TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        opened_at INTEGER NOT NULL,
+        closed_at INTEGER,
+        payment_method TEXT,
+        closed_by TEXT,
+        invoice_no TEXT
+      )`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS tabs_one_open ON tabs (cafe_id, table_no) WHERE status = 'open'",
+      "CREATE INDEX IF NOT EXISTS idx_tabs_cafe ON tabs (cafe_id, status)",
+      "ALTER TABLE orders ADD COLUMN tab_id TEXT",
+      "ALTER TABLE orders ADD COLUMN tab_code TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_orders_tab ON orders (tab_id)",
+    ],
+    postgres: [
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS pay_at_end INTEGER NOT NULL DEFAULT 1",
+      `CREATE TABLE IF NOT EXISTS tabs (
+        id TEXT PRIMARY KEY,
+        cafe_id TEXT NOT NULL,
+        table_no TEXT NOT NULL,
+        code TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        opened_at BIGINT NOT NULL,
+        closed_at BIGINT,
+        payment_method TEXT,
+        closed_by TEXT,
+        invoice_no TEXT
+      )`,
+      "CREATE UNIQUE INDEX IF NOT EXISTS tabs_one_open ON tabs (cafe_id, table_no) WHERE status = 'open'",
+      "CREATE INDEX IF NOT EXISTS idx_tabs_cafe ON tabs (cafe_id, status)",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tab_id TEXT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS tab_code TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_orders_tab ON orders (tab_id)",
+    ],
+  },
 ];
 
 function orderItemArgs(r) {

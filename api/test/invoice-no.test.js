@@ -26,7 +26,8 @@ test("paid orders get bill numbers in order, and keep them", async () => {
   const auth = { ...ip, Authorization: `Bearer ${staff.data.token}` };
   const place = async (n) => {
     const r = await srv.call("POST", "/cafes/velvet-bean/orders", {
-      body: { table: "03", items: [{ itemId: "vb-flat-white", qty: 1 }] },
+      // Takeaway pays first, so each order gets its own bill number.
+      body: { table: "03", diningOption: "takeaway", items: [{ itemId: "vb-flat-white", qty: 1 }] },
       headers: { "X-Forwarded-For": `10.9.9.${n}` },
     });
     assert.equal(r.status, 201, JSON.stringify(r.data));
