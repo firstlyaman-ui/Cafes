@@ -786,24 +786,50 @@ async function createPostgresStore(connectionString) {
     connectionTimeoutMillis: 10000,
   });
   const store = new PostgresStore(pool);
-  // Several server copies can start at once on Vercel. A database lock makes
-  // them set up the tables one at a time, so no change or backfill runs twice.
-  const lockClient = await pool.connect();
+  // Several server copies can start at once on Vercel. They set up the tables
+  // one at a time inside one database transaction that holds a lock. A
+  // transaction lock (not a session lock) is used because Neon's pooled
+  // connection hands each transaction to any server, so a session lock could
+  // be left behind and block every later start.
+  const client = await pool.connect();
   try {
-    await lockClient.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_ID]);
-    await store.migrate();
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '30s'");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '60s'");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK_ID]);
+    const txStore = new PostgresStore({ query: (text, params) => client.query(text, params) });
+    await txStore.migrate();
+    // Each step runs under a savepoint, so a step that finds its column or
+    // table already there doesn't cancel the rest of the transaction.
+    let n = 0;
+    const step = async (sql, args) => {
+      const sp = `m${++n}`;
+      await client.query(`SAVEPOINT ${sp}`);
+      try {
+        const r = await client.query(sql, args);
+        await client.query(`RELEASE SAVEPOINT ${sp}`);
+        return r;
+      } catch (e) {
+        await client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+        throw e;
+      }
+    };
     await runMigrations({
       dialect: "postgres",
-      exec: (sql) => store.query(sql),
-      all: async (sql, args = []) => (await store.query(pgSql(sql), args)).rows,
-      run: (sql, args = []) => store.query(pgSql(sql), args),
+      exec: (sql) => step(sql),
+      all: async (sql, args = []) => (await step(pgSql(sql), args)).rows,
+      run: (sql, args = []) => step(pgSql(sql), args),
     });
-  } finally {
+    await client.query("COMMIT");
+  } catch (e) {
     try {
-      await lockClient.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_ID]);
-    } finally {
-      lockClient.release();
+      await client.query("ROLLBACK");
+    } catch {
+      /* the connection is already gone */
     }
+    throw e;
+  } finally {
+    client.release();
   }
   console.log("[db] postgres @ DATABASE_URL");
   return addSharedMethods(store, {
