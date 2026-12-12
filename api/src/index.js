@@ -1016,183 +1016,30 @@ async function createApp() {
     })
   );
 
-  app.post(
-    "/cafes/:slug/categories",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const parsed = categorySchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      const name = (parsed.data.name || "New category").trim();
-      const sort = (await store.maxCategorySort(cafe.id)) + 1;
-      const id = nid("cat");
-      await store.createCategory({ id, cafe_id: cafe.id, name, sort });
-      if (parsed.data.nameHi !== undefined) await store.setHindi("categories", id, cafe.id, { name_hi: parsed.data.nameHi });
-      await store.touchCafe(cafe.id);
-      res.status(201).json(mapCategory(await store.getCategory(id, cafe.id)));
-    })
-  );
+  const routeDeps = {
+    CALL_KINDS,
+    buildReport,
+    categorySchema,
+    cleanIncludes,
+    fromZod,
+    itemCost,
+    itemSchema,
+    localDayStart,
+    mapCategory,
+    mapItem,
+    nid,
+    ordersCsv,
+    parseCost,
+    rateLimitOrders,
+    requireOwner,
+    requireStaff,
+    resolveItemModifiersAndFlags,
+    sendError,
+    serializeModifiers,
+    wrap,
+  };
 
-  app.patch(
-    "/cafes/:slug/categories/:id",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const parsed = categorySchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      const { nameHi, ...rest } = parsed.data;
-      const updated = await store.updateCategory(req.params.id, cafe.id, rest);
-      if (!updated) return sendError(res, 404, "CATEGORY_NOT_FOUND", "Category not found");
-      if (nameHi !== undefined) await store.setHindi("categories", updated.id, cafe.id, { name_hi: nameHi });
-      await store.touchCafe(cafe.id);
-      res.json(mapCategory(await store.getCategory(updated.id, cafe.id)));
-    })
-  );
-
-  app.delete(
-    "/cafes/:slug/categories/:id",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const row = await store.getCategory(req.params.id, cafe.id);
-      if (!row) return sendError(res, 404, "CATEGORY_NOT_FOUND", "Category not found");
-      await store.deleteCategory(row.id, cafe.id);
-      await store.touchCafe(cafe.id);
-      res.json({ ok: true });
-    })
-  );
-
-  /** Owner only: what each item costs to make, for margins in the reports. */
-  app.get(
-    "/cafes/:slug/item-costs",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const rows = await store.listItems(cafe.id);
-      res.json(Object.fromEntries(rows.map((r) => [r.id, itemCost(r)])));
-    })
-  );
-
-  app.post(
-    "/cafes/:slug/items",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const parsed = itemSchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      const b = parsed.data;
-      const categoryId = b.categoryId || b.category_id;
-      if (!categoryId) return sendError(res, 400, "VALIDATION_ERROR", "categoryId required");
-      if (!(b.name || "").toString().trim()) return sendError(res, 400, "VALIDATION_ERROR", "name required");
-      const cat = await store.getCategory(categoryId, cafe.id);
-      if (!cat) return sendError(res, 400, "INVALID_CATEGORY", "Invalid category");
-      // Ids are always made here, never taken from the browser.
-      const id = nid("item");
-      const available = b.available === false || b.available === 0 ? 0 : 1;
-      const resolved = resolveItemModifiersAndFlags(b, null, cafe);
-      const row = await store.createItem({
-        id,
-        cafe_id: cafe.id,
-        category_id: categoryId,
-        name: (b.name || "Untitled").trim(),
-        description: b.description || "",
-        price: Number.isFinite(Number(b.price)) ? Math.max(0, Number(b.price)) : 0,
-        prep_minutes: Number.isFinite(Number(b.prepMinutes ?? b.prep_minutes))
-          ? Math.max(0, Number(b.prepMinutes ?? b.prep_minutes))
-          : 5,
-        tags: b.tags || [],
-        image: b.image || "",
-        has_milk: resolved.has_milk,
-        has_extra_shot: resolved.has_extra_shot,
-        modifiers: serializeModifiers(resolved.modifiers),
-        active: b.active === false ? 0 : 1,
-        available,
-        cost: parseCost(b.cost) ?? null,
-      });
-      if (b.nameHi !== undefined || b.descriptionHi !== undefined) {
-        await store.setHindi("items", id, cafe.id, { name_hi: b.nameHi, description_hi: b.descriptionHi });
-      }
-      if (b.includes !== undefined) {
-        await store.setItemIncludes(id, cafe.id, await cleanIncludes(store, cafe.id, id, b.includes));
-      }
-      await store.touchCafe(cafe.id);
-      res.status(201).json(mapItem((await store.getItem(id, cafe.id)) || row, { withCost: true }));
-    })
-  );
-
-  app.patch(
-    "/cafes/:slug/items/:id",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const row = await store.getItem(req.params.id, cafe.id);
-      if (!row) return sendError(res, 404, "ITEM_NOT_FOUND", "Item not found");
-      const parsed = itemSchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      const b = parsed.data;
-      const categoryId =
-        b.categoryId !== undefined
-          ? b.categoryId
-          : b.category_id !== undefined
-            ? b.category_id
-            : row.category_id;
-      if (categoryId !== row.category_id) {
-        const cat = await store.getCategory(categoryId, cafe.id);
-        if (!cat) return sendError(res, 400, "INVALID_CATEGORY", "Invalid category");
-      }
-      const tags = b.tags !== undefined ? JSON.stringify(Array.isArray(b.tags) ? b.tags : []) : row.tags;
-      let available = row.available === undefined || row.available === null ? 1 : row.available;
-      if (b.available !== undefined) available = b.available ? 1 : 0;
-      const resolved = resolveItemModifiersAndFlags(b, row, cafe);
-      const updated = await store.updateItem(row.id, cafe.id, {
-        category_id: categoryId,
-        name: b.name !== undefined ? String(b.name).trim() || row.name : row.name,
-        description: b.description !== undefined ? String(b.description) : row.description,
-        price:
-          b.price !== undefined && Number.isFinite(Number(b.price))
-            ? Math.max(0, Number(b.price))
-            : row.price,
-        prep_minutes:
-          b.prepMinutes !== undefined && Number.isFinite(Number(b.prepMinutes))
-            ? Math.max(0, Number(b.prepMinutes))
-            : b.prep_minutes !== undefined && Number.isFinite(Number(b.prep_minutes))
-              ? Math.max(0, Number(b.prep_minutes))
-              : row.prep_minutes,
-        tags,
-        image: b.image !== undefined ? String(b.image) : row.image,
-        has_milk: resolved.has_milk,
-        has_extra_shot: resolved.has_extra_shot,
-        modifiers: serializeModifiers(resolved.modifiers),
-        active: b.active !== undefined ? (b.active ? 1 : 0) : row.active,
-        available,
-        cost: parseCost(b.cost),
-      });
-      {
-        const hi = {};
-        if (b.nameHi !== undefined) hi.name_hi = b.nameHi;
-        if (b.descriptionHi !== undefined) hi.description_hi = b.descriptionHi;
-        await store.setHindi("items", row.id, cafe.id, hi);
-      }
-      if (b.includes !== undefined) {
-        await store.setItemIncludes(row.id, cafe.id, await cleanIncludes(store, cafe.id, row.id, b.includes));
-      }
-      await store.touchCafe(cafe.id);
-      res.json(mapItem((await store.getItem(row.id, cafe.id)) || updated, { withCost: true }));
-    })
-  );
-
-  app.delete(
-    "/cafes/:slug/items/:id",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const row = await store.getItem(req.params.id, cafe.id);
-      if (!row) return sendError(res, 404, "ITEM_NOT_FOUND", "Item not found");
-      await store.deleteItem(row.id);
-      await store.touchCafe(cafe.id);
-      res.json({ ok: true });
-    })
-  );
+  require("./routes/menu").register(app, store, routeDeps);
 
   app.get(
     "/cafes/:slug/orders",
@@ -1557,119 +1404,9 @@ async function createApp() {
     })
   );
 
-  function mapCall(row) {
-    if (!row) return null;
-    return {
-      id: Number(row.id),
-      table: String(row.table_no || ""),
-      kind: row.kind === "bill" ? "bill" : "waiter",
-      createdAt: Number(row.created_at) || 0,
-      doneAt: Number(row.done_at) || 0,
-    };
-  }
+  require("./routes/calls").register(app, store, routeDeps);
 
-  /** A guest at a table asks for a waiter or the bill. Repeats while one is open return that one. */
-  app.post(
-    "/cafes/:slug/calls",
-    (req, res, next) => rateLimitOrders(req, res, next),
-    wrap(async (req, res) => {
-      const cafe = await store.getCafeBySlug(req.params.slug);
-      if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
-      const kind = String(req.body?.kind || "");
-      if (!CALL_KINDS.includes(kind)) return sendError(res, 400, "VALIDATION_ERROR", "kind must be waiter or bill");
-      const n = Number(String(req.body?.table || "").replace(/\D/g, ""));
-      const tables = Math.max(1, Number(cafe.table_count) || 8);
-      if (!Number.isInteger(n) || n < 1 || n > Math.max(tables, 99)) {
-        return sendError(res, 400, "VALIDATION_ERROR", "Choose your table number");
-      }
-      const tableNo = String(n).padStart(2, "0");
-      const { call, created } = await store.openServiceCall(cafe.id, tableNo, kind, Date.now());
-      res.status(created ? 201 : 200).json({ ...mapCall(call), again: !created });
-    })
-  );
-
-  /** Staff: open calls from tables, oldest first. */
-  app.get(
-    "/cafes/:slug/calls",
-    wrap(async (req, res) => {
-      const cafe = await requireStaff(store, req, res, req.params.slug);
-      if (!cafe) return;
-      res.set("Cache-Control", "no-store");
-      res.json((await store.listServiceCalls(cafe.id, { openOnly: true })).map(mapCall));
-    })
-  );
-
-  /** Staff: mark a call handled. */
-  app.patch(
-    "/cafes/:slug/calls/:id",
-    wrap(async (req, res) => {
-      const cafe = await requireStaff(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const row = await store.getServiceCall(req.params.id, cafe.id);
-      if (!row) return sendError(res, 404, "CALL_NOT_FOUND", "Call not found");
-      if (Number(row.done_at)) return res.json(mapCall(row));
-      res.json(mapCall(await store.closeServiceCall(row.id, cafe.id, "staff", Date.now())));
-    })
-  );
-
-  /**
-   * Owner reports for a date range. Query: from, to (ms, to is exclusive) and
-   * tz (minutes ahead of UTC, default 330 for India). With no range, today.
-   */
-  function reportRange(q) {
-    const tz = Number.isFinite(Number(q.tz)) ? Math.max(-720, Math.min(840, Math.round(Number(q.tz)))) : 330;
-    const now = Date.now();
-    let from = Number(q.from) || 0;
-    let to = Number(q.to) || 0;
-    if (!from) from = localDayStart(now, tz);
-    if (!to || to <= from) to = from + 24 * 60 * 60 * 1000;
-    // Keep one report to a year at most.
-    to = Math.min(to, from + 366 * 24 * 60 * 60 * 1000);
-    return { from, to, tz };
-  }
-
-  app.get(
-    "/cafes/:slug/reports",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const { from, to, tz } = reportRange(req.query || {});
-      const week = 7 * 24 * 60 * 60 * 1000;
-      const [orders, prevOrders, items, menu, categories, earlier] = await Promise.all([
-        store.listOrders(cafe.id, { from, to, all: true }),
-        store.listOrders(cafe.id, { from: from - week, to: to - week, all: true }),
-        store.listOrderItems(cafe.id, { from, to }),
-        store.listItems(cafe.id),
-        store.listCategories(cafe.id),
-        store.listOrders(cafe.id, { to: from, all: true }),
-      ]);
-      const earlierPhones = new Set(
-        earlier.map((o) => String(o.phone || "").replace(/\D/g, "")).filter((p) => p.length >= 8)
-      );
-      res.set("Cache-Control", "no-store");
-      res.json(
-        buildReport({ cafe, from, to, tzOffsetMin: tz, orders, prevOrders, items, menu, categories, earlierPhones })
-      );
-    })
-  );
-
-  app.get(
-    "/cafes/:slug/reports/orders.csv",
-    wrap(async (req, res) => {
-      const cafe = await requireOwner(store, req, res, req.params.slug);
-      if (!cafe) return;
-      const { from, to, tz } = reportRange(req.query || {});
-      const [orders, items] = await Promise.all([
-        store.listOrders(cafe.id, { from, to, all: true }),
-        store.listOrderItems(cafe.id, { from, to }),
-      ]);
-      const day = new Date(from + tz * 60 * 1000).toISOString().slice(0, 10);
-      res.set("Cache-Control", "no-store");
-      res.set("Content-Type", "text/csv; charset=utf-8");
-      res.set("Content-Disposition", `attachment; filename="${cafe.slug}-orders-${day}.csv"`);
-      res.send(ordersCsv(orders, items, tz));
-    })
-  );
+  require("./routes/reports").register(app, store, routeDeps);
 
   app.post(
     "/cafes/:slug/restore-demo",
