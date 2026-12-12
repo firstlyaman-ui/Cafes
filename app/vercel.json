@@ -9,6 +9,10 @@
       "destination": "https://cafeqred-api.vercel.app/:path*"
     },
     {
+      "source": "/c/:slug",
+      "destination": "/c/%5Bslug%5D"
+    },
+    {
       "source": "/c/:slug/t/:table",
       "destination": "/c/%5Bslug%5D/t/%5Btable%5D"
     },
