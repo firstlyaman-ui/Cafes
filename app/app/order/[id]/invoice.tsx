@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { Btn, Loading, Screen } from "@/components/ui";
-import { gstHalfLabel, isGstSplit, money, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, offerLabel, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -116,7 +116,7 @@ export default function OrderInvoice() {
         <View style={styles.rule} />
         <Row k="Subtotal" v={money(order.subtotal, cur)} />
         {order.discount ? (
-          <Row k={order.rewardUsed ? "Free item (stamp card)" : `Discount ${order.promoCode || ""}`.trim()} v={`-${money(order.discount, cur)}`} />
+          <Row k={offerLabel(order)} v={`-${money(order.discount, cur)}`} />
         ) : null}
         {(() => {
           const name = order.taxName || cafe.taxName || "Tax";

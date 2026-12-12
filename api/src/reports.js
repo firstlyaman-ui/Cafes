@@ -351,7 +351,7 @@ function ordersCsv(orders, items, tzOffsetMin = 330) {
         (byOrder.get(o.id) || []).join("; "),
         money(orderMinor(o, "subtotal")).toFixed(2),
         money(orderMinor(o, "discount")).toFixed(2),
-        Number(o.reward_used) ? "Stamp card" : o.promo_code || "",
+        Number(o.reward_used) ? "Stamp card" : o.promo_code === "HAPPY HOUR" ? "Happy hour" : o.promo_code || "",
         money(orderMinor(o, "tax")).toFixed(2),
         money(orderMinor(o, "total")).toFixed(2),
         o.cancel_reason || "",

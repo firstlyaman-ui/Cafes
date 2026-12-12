@@ -124,6 +124,13 @@ function mapCafe(row) {
     logoUrl: row.logo_url || "",
     stampsGoal: Number(row.stamps_goal) || 0,
     rewardMax: Number(row.reward_max) || 0,
+    happyHour: {
+      percent: Number(row.hh_percent) || 0,
+      from: row.hh_from || "16:00",
+      to: row.hh_to || "18:00",
+      days: row.hh_days === undefined || row.hh_days === null ? "12345" : String(row.hh_days),
+      categoryId: row.hh_category || "",
+    },
     updatedAt: row.updated_at === undefined || row.updated_at === null ? 0 : Number(row.updated_at),
     createdAt: row.created_at,
   };
@@ -161,8 +168,30 @@ function mapItem(row, { withCost = false } = {}) {
     modifiers,
     active: row.active === undefined ? true : !!row.active,
     available: row.available === undefined || row.available === null ? true : !!row.available,
+    includes: parseIncludes(row.includes),
     ...(withCost ? { cost: itemCost(row) } : {}),
   };
+}
+
+function parseIncludes(raw) {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+/** Keeps only ids of this cafe's other items. */
+async function cleanIncludes(store, cafeId, selfId, ids) {
+  const out = [];
+  for (const raw of ids || []) {
+    const id = String(raw);
+    if (id === String(selfId) || out.includes(id)) continue;
+    if (await store.getItem(id, cafeId)) out.push(id);
+  }
+  return out;
 }
 
 function parseCost(raw) {
@@ -696,6 +725,13 @@ async function createApp() {
         if (b.logoUrl !== undefined) extras.logo_url = b.logoUrl || null;
         if (b.stampsGoal !== undefined) extras.stamps_goal = b.stampsGoal;
         if (b.rewardMax !== undefined) extras.reward_max = b.rewardMax;
+        if (b.happyHour !== undefined) {
+          extras.hh_percent = b.happyHour.percent;
+          extras.hh_from = b.happyHour.from;
+          extras.hh_to = b.happyHour.to;
+          extras.hh_days = b.happyHour.days;
+          extras.hh_category = b.happyHour.categoryId ? String(b.happyHour.categoryId) : null;
+        }
         await store.setCafeExtras(cafe.id, extras);
       }
       const updated = await store.updateCafe(cafe.id, {
@@ -1076,6 +1112,9 @@ async function createApp() {
       if (b.nameHi !== undefined || b.descriptionHi !== undefined) {
         await store.setHindi("items", id, cafe.id, { name_hi: b.nameHi, description_hi: b.descriptionHi });
       }
+      if (b.includes !== undefined) {
+        await store.setItemIncludes(id, cafe.id, await cleanIncludes(store, cafe.id, id, b.includes));
+      }
       await store.touchCafe(cafe.id);
       res.status(201).json(mapItem((await store.getItem(id, cafe.id)) || row, { withCost: true }));
     })
@@ -1133,6 +1172,9 @@ async function createApp() {
         if (b.nameHi !== undefined) hi.name_hi = b.nameHi;
         if (b.descriptionHi !== undefined) hi.description_hi = b.descriptionHi;
         await store.setHindi("items", row.id, cafe.id, hi);
+      }
+      if (b.includes !== undefined) {
+        await store.setItemIncludes(row.id, cafe.id, await cleanIncludes(store, cafe.id, row.id, b.includes));
       }
       await store.touchCafe(cafe.id);
       res.json(mapItem((await store.getItem(row.id, cafe.id)) || updated, { withCost: true }));
@@ -1210,6 +1252,7 @@ async function createApp() {
       const lines = b.items;
 
       const pricedLines = [];
+      const lineCategories = [];
       const prepList = [];
       for (const line of lines) {
         const itemId = line.itemId || line.item_id;
@@ -1228,6 +1271,7 @@ async function createApp() {
           throw e;
         }
         prepList.push(row.prep_minutes);
+        lineCategories.push(String(row.category_id ?? ""));
       }
 
       // Server recomputes — client subtotal/tax/total/unitPrice ignored
@@ -1238,6 +1282,7 @@ async function createApp() {
         phone: b.phone,
         subtotal: base.subtotal,
         lines: pricedLines,
+        lineCategories,
         now: Date.now(),
       });
       if (offer.error) return sendError(res, 400, "OFFER_INVALID", offer.error);

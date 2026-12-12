@@ -6,7 +6,7 @@ import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
 import { PairingSuggestion } from "@/components/PairingSuggestion";
 import { Btn, Field, Loading, Screen } from "@/components/ui";
 import * as api from "@/lib/api";
-import { cartTotals, gstHalfLabel, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { cartTotals, gstHalfLabel, happyHourOn, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius } from "@/lib/theme";
@@ -85,6 +85,19 @@ export default function Checkout() {
     }
   };
 
+  // Happy hour: worked out here only to show it; the server applies the same rule.
+  const happyDiscount = useMemo(() => {
+    const hh = cafe.happyHour;
+    if (!hh || !happyHourOn(hh)) return 0;
+    let eligible = 0;
+    for (const line of cart) {
+      const item = items.find((i) => i.id === line.itemId);
+      if (!item || (hh.categoryId && item.categoryId !== hh.categoryId)) continue;
+      eligible += lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe) * line.qty;
+    }
+    return Math.round(eligible * hh.percent) / 100;
+  }, [cafe, cart, items]);
+
   const totals = useMemo(() => {
     let discount = 0;
     if (useReward && stamps?.rewardReady && cart.length) {
@@ -96,15 +109,17 @@ export default function Checkout() {
       );
       const cap = stamps.rewardMax > 0 ? stamps.rewardMax : Infinity;
       discount = Math.min(cheapest, cap, base.subtotal);
-    } else if (promo) {
-      discount = Math.min(promo.discount, base.subtotal);
+    } else {
+      // One offer per order; the guest gets whichever saves more.
+      discount = Math.min(Math.max(promo?.discount || 0, happyDiscount), base.subtotal);
     }
     if (!discount || !Number.isFinite(discount)) return { ...base, discount: 0 };
     const taxable = Math.round((base.subtotal - discount) * 100) / 100;
     const tax = base.taxRate > 0 ? Math.round(taxable * base.taxRate * 100) / 100 : 0;
     const cgst = Math.round((tax / 2) * 100) / 100;
     return { ...base, discount, tax, cgst, sgst: Math.round((tax - cgst) * 100) / 100, total: Math.round((taxable + tax) * 100) / 100 };
-  }, [base, promo, useReward, stamps, cart, items, cafe]);
+  }, [base, promo, useReward, stamps, cart, items, cafe, happyDiscount]);
+  const happyWins = !useReward && happyDiscount > 0 && happyDiscount >= (promo?.discount || 0);
   const cur = cafe.currency || "USD";
   // With a UPI ID the guest can pay by phone after ordering, so the bill is not cash-only.
   const upiOn = !!cafe.upiId && cur === "INR" && !cafe.cashOnly;
@@ -259,7 +274,8 @@ export default function Checkout() {
                 />
                 <Btn label={checking ? "Checking" : "Apply"} variant="outline" onPress={applyCode} disabled={checking || !codeInput.trim()} />
               </View>
-              {promo ? <Text style={styles.codeOk}>{promo.label} applied</Text> : null}
+              {promo && !happyWins ? <Text style={styles.codeOk}>{promo.label} applied</Text> : null}
+              {promo && happyWins ? <Text style={styles.codeErr}>Happy hour saves you more, so the code isn't needed now.</Text> : null}
               {promoMsg ? <Text style={styles.codeErr}>{promoMsg}</Text> : null}
             </View>
           ) : null}
@@ -296,7 +312,7 @@ export default function Checkout() {
           </View>
           {totals.discount > 0 ? (
             <View style={styles.row}>
-              <Text style={styles.save}>{useReward ? "Free item" : `Offer ${promo?.code || ""}`}</Text>
+              <Text style={styles.save}>{useReward ? "Free item" : happyWins ? `Happy hour ${cafe.happyHour?.percent}% off` : `Offer ${promo?.code || ""}`}</Text>
               <Text style={styles.save}>-{money(totals.discount, cur)}</Text>
             </View>
           ) : null}

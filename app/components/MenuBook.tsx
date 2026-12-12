@@ -20,6 +20,7 @@ import { Stepper } from "@/components/ui";
 import { cartTotals, lineUnitPrice, money, optionBlurb, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { hapticLight } from "@/lib/haptics";
 import { itemHasOptions } from "@/lib/modifiers";
+import { comboLine } from "@/lib/combo";
 import { useStore } from "@/lib/store";
 import { colors, fonts } from "@/lib/theme";
 import type { CartLine, MenuItem } from "@/lib/types";
@@ -194,6 +195,7 @@ export function MenuBook({
             <View style={styles.leader} />
             <Text style={styles.itemPrice}>{money(item.price, cur)}</Text>
           </View>
+          {comboLine(item, items, lang, cur) ? <Text style={styles.itemCombo}>{comboLine(item, items, lang, cur)}</Text> : null}
           {itemDescription(item, lang) ? (
             <Text style={styles.itemDesc} numberOfLines={2}>
               {itemDescription(item, lang)}
@@ -461,6 +463,7 @@ export function MenuBook({
 }
 
 const styles = StyleSheet.create({
+  itemCombo: { marginTop: 2, fontSize: 12.5, fontWeight: "700", color: colors.ready },
   safe: { flex: 1, backgroundColor: colors.wash, alignItems: "center" },
   top: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingTop: 6, gap: 8 },
   topBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },

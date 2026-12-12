@@ -87,6 +87,16 @@ const patchCafeSchema = z.object({
   stampsGoal: z.number().int().min(0).max(30).optional(),
   // Most a free item can be worth; 0 means any item.
   rewardMax: z.number().min(0).max(100000).optional(),
+  // Happy hour: percent off (0 turns it off), local times as HH:MM, days as digits 0 (Sunday) to 6.
+  happyHour: z
+    .object({
+      percent: z.number().int().min(0).max(50),
+      from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      days: z.string().regex(/^[0-6]{0,7}$/),
+      categoryId: z.union([z.string().max(80), z.number()]).optional(),
+    })
+    .optional(),
   // 15-character GSTIN, e.g. 09AAACH7409R1ZZ. Empty string clears it.
   gstin: z
     .string()
@@ -134,6 +144,8 @@ const itemSchema = z.object({
   description: z.string().optional(),
   nameHi: z.string().max(120).optional(),
   descriptionHi: z.string().max(500).optional(),
+  // Combo: the items it includes. Empty list makes it a plain item.
+  includes: z.array(z.union([z.string().max(80), z.number()])).max(8).optional(),
   price: z.union([z.number(), z.string()]).optional(),
   prepMinutes: z.union([z.number(), z.string()]).optional(),
   prep_minutes: z.union([z.number(), z.string()]).optional(),

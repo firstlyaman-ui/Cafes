@@ -19,6 +19,7 @@ export function ItemCard({
   currency = "USD",
   bestseller = false,
   lang = "en",
+  combo = "",
 }: {
   item: MenuItem;
   categoryName: string;
@@ -30,6 +31,8 @@ export function ItemCard({
   currency?: string;
   bestseller?: boolean;
   lang?: MenuLang;
+  /** "Includes … · save …" for a combo. */
+  combo?: string;
 }) {
   const soldOut = item.available === false;
   const name = itemName(item, lang);
@@ -69,6 +72,7 @@ export function ItemCard({
             <VegDot kind={vegKind(item)} />
             <Text style={[styles.name, { flex: 1 }, soldOut && { color: colors.muted }]}>{lang === "hi" ? name : name.toUpperCase()}</Text>
           </View>
+          {combo ? <Text style={styles.combo}>{combo}</Text> : null}
           {desc ? (
             <Text style={styles.desc} numberOfLines={2}>
               {desc}
@@ -97,6 +101,7 @@ export function ItemCard({
 }
 
 const styles = StyleSheet.create({
+  combo: { marginTop: 4, fontSize: 13, fontWeight: "700", color: colors.ready },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   card: {
     backgroundColor: colors.white,

@@ -104,13 +104,53 @@ async function stampState(store, cafe, key) {
   return { goal, stamps, rewardReady: stamps >= goal };
 }
 
+/** Minutes since local midnight and weekday (0 Sunday) at a time, in India. */
+function localClock(now, tzOffsetMin = 330) {
+  const d = new Date(now + tzOffsetMin * 60 * 1000);
+  return { minutes: d.getUTCHours() * 60 + d.getUTCMinutes(), day: d.getUTCDay() };
+}
+
+function hhmm(s) {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(s || ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** Whether the cafe's happy hour is on now. A window past midnight (22:00 to 01:00) works. */
+function happyHourOn(cafe, now) {
+  const pct = Number(cafe.hh_percent) || 0;
+  if (pct <= 0) return false;
+  const from = hhmm(cafe.hh_from || "16:00");
+  const to = hhmm(cafe.hh_to || "18:00");
+  if (from === null || to === null || from === to) return false;
+  const days = cafe.hh_days === undefined || cafe.hh_days === null ? "12345" : String(cafe.hh_days);
+  const { minutes, day } = localClock(now);
+  if (from < to) return days.includes(String(day)) && minutes >= from && minutes < to;
+  // Past midnight: the part after midnight belongs to the day before.
+  if (minutes >= from) return days.includes(String(day));
+  if (minutes < to) return days.includes(String((day + 6) % 7));
+  return false;
+}
+
+/** Happy hour discount on the lines it covers (all, or one category). */
+function happyHourDiscount(cafe, lines, lineCategories, now) {
+  if (!happyHourOn(cafe, now)) return 0;
+  const cat = cafe.hh_category ? String(cafe.hh_category) : "";
+  let base = 0;
+  lines.forEach((l, i) => {
+    if (!cat || String((lineCategories || [])[i] ?? "") === cat) base += (Number(l.unitPrice) || 0) * (Number(l.qty) || 0);
+  });
+  return roundMoney((base * (Number(cafe.hh_percent) || 0)) / 100);
+}
+
 /**
  * Works out the one offer for an order. Returns { discount, promoCode, promoId,
  * rewardUsed, error }. `error` is a guest-facing message when a code was typed
  * but can't be used.
  */
-async function pickOffer(store, cafe, { promoCode, useReward, phone, subtotal, lines, now }) {
+async function pickOffer(store, cafe, { promoCode, useReward, phone, subtotal, lines, lineCategories, now }) {
   const none = { discount: 0, promoCode: "", promoId: null, rewardUsed: false, error: "" };
+  const hh = Math.min(subtotal, happyHourDiscount(cafe, lines, lineCategories, now));
+  const happy = hh > 0 ? { ...none, discount: hh, promoCode: HAPPY_HOUR } : none;
   if (useReward) {
     const st = await stampState(store, cafe, phoneKey(phone));
     if (!st.rewardReady) return { ...none, error: "No free item is ready for this number yet" };
@@ -120,12 +160,15 @@ async function pickOffer(store, cafe, { promoCode, useReward, phone, subtotal, l
     return { ...none, discount: roundMoney(discount), rewardUsed: true };
   }
   const code = normCode(promoCode);
-  if (!code) return none;
+  if (!code) return happy;
   const rows = await store.offersDb.all("SELECT * FROM promo_codes WHERE cafe_id = ? AND code = ?", [cafe.id, code]);
   const row = rows[0];
   const problem = promoProblem(row, subtotal, now);
   if (problem) return { ...none, error: problem };
-  return { ...none, discount: promoDiscount(row, subtotal), promoCode: code, promoId: row.id };
+  const viaCode = promoDiscount(row, subtotal);
+  // One offer per order: the guest gets whichever saves more.
+  if (happy.discount > viaCode) return happy;
+  return { ...none, discount: viaCode, promoCode: code, promoId: row.id };
 }
 
 /** Totals after a discount: tax is charged on what the guest pays for. */
@@ -250,7 +293,12 @@ function registerOfferRoutes(app, store, { wrap, requireOwner, rateLimit }) {
   );
 }
 
+const HAPPY_HOUR = "HAPPY HOUR";
+
 module.exports = {
+  HAPPY_HOUR,
+  happyHourOn,
+  happyHourDiscount,
   phoneKey,
   normCode,
   pickOffer,

@@ -5,7 +5,7 @@
  */
 
 /** Cafe settings added after the first release, saved one column at a time. */
-const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url", "stamps_goal", "reward_max"];
+const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url", "stamps_goal", "reward_max", "hh_percent", "hh_from", "hh_to", "hh_days", "hh_category"];
 
 const CALL_KINDS = ["waiter", "bill"];
 
@@ -94,6 +94,15 @@ function addSharedMethods(store, db) {
         WHERE id = ? AND cafe_id = ?`,
       [...cols.map((c) => (fields[c] ? String(fields[c]) : null)), id, cafeId]
     );
+  };
+
+  /** Items a combo is made of (list of item ids). Empty list makes it a plain item. */
+  store.setItemIncludes = async (id, cafeId, ids) => {
+    await db.run("UPDATE items SET includes = ? WHERE id = ? AND cafe_id = ?", [
+      ids && ids.length ? JSON.stringify(ids.map(String)) : null,
+      id,
+      cafeId,
+    ]);
   };
 
   /** A table asks for a waiter or the bill. One open call per table and kind. */

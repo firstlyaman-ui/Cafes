@@ -19,6 +19,14 @@ import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod, ServiceC
 import { optionBlurb } from "@/lib/format";
 
 /** Kitchen ticket: what to make, for which table, with options and the guest's note. No prices. */
+/** "Flat white + Croissant" for a combo line, so the kitchen knows what to make. */
+function comboParts(item: MenuItem | undefined, menu: MenuItem[]): string {
+  return (item?.includes || [])
+    .map((id) => menu.find((m) => m.id === id)?.name)
+    .filter(Boolean)
+    .join(" + ");
+}
+
 function kitchenTicketText(cafe: CafeProfile, order: Order, menu: MenuItem[]): string {
   const lines = [
     `KITCHEN TICKET  ${order.id}`,
@@ -31,6 +39,8 @@ function kitchenTicketText(cafe: CafeProfile, order: Order, menu: MenuItem[]): s
     lines.push(`${l.qty} x ${l.name}`);
     const blurb = item ? optionBlurb({ milk: l.milk, extraShot: l.extraShot, selections: l.selections, item }, undefined, cafe) : "";
     if (blurb) lines.push(`    ${blurb}`);
+    const parts = comboParts(item, menu);
+    if (parts) lines.push(`    = ${parts}`);
   }
   if (order.notes) {
     lines.push("------------------------------", `NOTE: ${order.notes}`);
@@ -157,6 +167,9 @@ function Ticket({
       {order.items.map((l, i) => (
         <Text key={`${l.itemId}-${l.milk ?? ""}-${l.extraShot ? "x" : ""}-${i}`} style={styles.line}>
           {l.qty}× {l.name}
+          {comboParts(menu.find((m) => m.id === l.itemId), menu) ? (
+            <Text style={styles.comboParts}>{"\n"}   = {comboParts(menu.find((m) => m.id === l.itemId), menu)}</Text>
+          ) : null}
         </Text>
       ))}
       {order.notes ? <Text style={styles.notes}>Note: {order.notes}</Text> : null}
@@ -594,6 +607,7 @@ export default function Staff() {
 }
 
 const styles = StyleSheet.create({
+  comboParts: { fontSize: 13, fontWeight: "500", color: colors.muted },
   calls: { borderWidth: 2, borderColor: colors.gold, backgroundColor: colors.goldSoft, borderRadius: radius, padding: 12, marginBottom: 16, gap: 8 },
   callsH: { fontSize: 12, fontWeight: "800", letterSpacing: 1.4, color: colors.ink },
   callRow: { flexDirection: "row", alignItems: "center", gap: 10 },

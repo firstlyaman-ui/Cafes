@@ -1,5 +1,5 @@
 /**
- * Owner: stamp card settings and promo codes, in one card on the owner screen.
+ * Owner: stamp card, happy hour and promo codes, in one card on the owner screen.
  * Kept in its own file so the owner screen doesn't keep growing.
  */
 import React, { useCallback, useEffect, useState } from "react";
@@ -7,13 +7,23 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { Banner, Btn, Field, Toggle } from "@/components/ui";
 import * as api from "@/lib/api";
-import { money, parseIntInput, parseMoneyInput } from "@/lib/format";
+import { clockLabel, money, parseIntInput, parseMoneyInput } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
 import type { PromoCode } from "@/lib/types";
 
+const DAYS: [string, string][] = [
+  ["1", "Mon"],
+  ["2", "Tue"],
+  ["3", "Wed"],
+  ["4", "Thu"],
+  ["5", "Fri"],
+  ["6", "Sat"],
+  ["0", "Sun"],
+];
+
 export function OffersPanel() {
-  const { cafe, cafeSlug, ownerPin, apiOnline, saveCafe } = useStore();
+  const { cafe, cafeSlug, ownerPin, apiOnline, saveCafe, categories } = useStore();
   const cur = cafe.currency || "INR";
 
   const [goal, setGoal] = useState(String(cafe.stampsGoal || ""));
@@ -26,6 +36,48 @@ export function OffersPanel() {
   const [maxUses, setMaxUses] = useState("");
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const hh0 = cafe.happyHour;
+  const [hhPct, setHhPct] = useState(hh0?.percent ? String(hh0.percent) : "");
+  const [hhFrom, setHhFrom] = useState(hh0?.from || "16:00");
+  const [hhTo, setHhTo] = useState(hh0?.to || "18:00");
+  const [hhDays, setHhDays] = useState(hh0?.days ?? "12345");
+  const [hhCat, setHhCat] = useState(hh0?.categoryId || "");
+  useEffect(() => {
+    const h = cafe.happyHour;
+    if (!h) return;
+    setHhPct(h.percent ? String(h.percent) : "");
+    setHhFrom(h.from);
+    setHhTo(h.to);
+    setHhDays(h.days);
+    setHhCat(h.categoryId || "");
+  }, [cafe.happyHour]);
+
+  const saveHappy = async () => {
+    const pct = Math.max(0, Math.min(50, parseIntInput(hhPct) || 0));
+    const okTime = (x: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x.trim());
+    if (pct && (!okTime(hhFrom) || !okTime(hhTo))) {
+      setMsg({ kind: "err", text: "Write times as HH:MM in 24-hour time, like 16:00." });
+      return;
+    }
+    if (pct && !hhDays) {
+      setMsg({ kind: "err", text: "Pick at least one day." });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    const r = await saveCafe({
+      happyHour: { percent: pct, from: hhFrom.trim() || "16:00", to: hhTo.trim() || "18:00", days: hhDays, categoryId: hhCat },
+    });
+    setBusy(false);
+    setMsg(
+      r.ok
+        ? { kind: "ok", text: pct ? `Happy hour on: ${pct}% off from ${clockLabel(hhFrom)} to ${clockLabel(hhTo)}.` : "Happy hour off." }
+        : { kind: "err", text: r.error },
+    );
+  };
+  const toggleDay = (d: string) =>
+    setHhDays((cur) => (cur.includes(d) ? cur.replace(d, "") : (cur + d).split("").sort().join("")));
 
   useEffect(() => {
     setGoal(String(cafe.stampsGoal || ""));
@@ -113,6 +165,36 @@ export function OffersPanel() {
       <Btn label={busy ? "Saving…" : "Save stamp card"} onPress={() => void saveStamps()} disabled={busy} />
 
       <View style={styles.rule} />
+      <Text style={styles.sub}>Happy hour</Text>
+      <Text style={styles.help}>
+        Lower prices during slow hours. Guests see it on the menu while it's on. If a guest also types a code, they get
+        whichever saves more. Leave the percent empty to turn it off.
+      </Text>
+      <View style={styles.row2}>
+        <View style={{ flex: 1 }}>
+          <Field label="Percent off" value={hhPct} onChangeText={setHhPct} keyboardType="number-pad" placeholder="e.g. 20" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="From (24-hour)" value={hhFrom} onChangeText={setHhFrom} placeholder="16:00" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field label="Until" value={hhTo} onChangeText={setHhTo} placeholder="18:00" />
+        </View>
+      </View>
+      <View style={styles.chips}>
+        {DAYS.map(([d, label]) => (
+          <Toggle key={d} label={label} on={hhDays.includes(d)} onPress={() => toggleDay(d)} />
+        ))}
+      </View>
+      <View style={[styles.chips, { flexWrap: "wrap" }]}>
+        <Toggle label="Whole menu" on={!hhCat} onPress={() => setHhCat("")} />
+        {categories.map((c) => (
+          <Toggle key={c.id} label={c.name} on={hhCat === c.id} onPress={() => setHhCat(c.id)} />
+        ))}
+      </View>
+      <Btn label={busy ? "Saving…" : "Save happy hour"} onPress={() => void saveHappy()} disabled={busy} />
+
+      <View style={styles.rule} />
       <Text style={styles.sub}>Promo codes</Text>
       <Text style={styles.help}>Share a code on Instagram or a flyer. Each code shows how many orders used it.</Text>
       <Field label="Code" value={code} onChangeText={setCode} autoCapitalize="characters" placeholder="e.g. INSTA10" />
@@ -165,7 +247,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: 15, fontWeight: "800", color: colors.ink },
   help: { fontSize: 12, lineHeight: 17, color: colors.muted },
   row2: { flexDirection: "row", gap: 10 },
-  chips: { flexDirection: "row", gap: 8 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   rule: { height: 1, backgroundColor: colors.line, marginVertical: 4 },
   promoRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.line },
   promoCode: { fontSize: 15, fontWeight: "800", color: colors.ink, letterSpacing: 0.5 },

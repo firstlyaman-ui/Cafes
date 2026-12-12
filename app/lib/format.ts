@@ -282,3 +282,41 @@ export function timeAgo(ts: number): string {
   const h = Math.floor(m / 60);
   return h === 1 ? "1 hr ago" : `${h} hr ago`;
 }
+
+function hhmm(s: string | undefined): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(s || ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** Whether a happy hour is on at a time, in India time. Same rule as the server. */
+export function happyHourOn(hh: { percent: number; from: string; to: string; days: string } | undefined, now = Date.now()): boolean {
+  if (!hh || !(hh.percent > 0)) return false;
+  const from = hhmm(hh.from);
+  const to = hhmm(hh.to);
+  if (from === null || to === null || from === to) return false;
+  const d = new Date(now + 330 * 60 * 1000);
+  const minutes = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const day = d.getUTCDay();
+  const days = hh.days ?? "12345";
+  if (from < to) return days.includes(String(day)) && minutes >= from && minutes < to;
+  if (minutes >= from) return days.includes(String(day));
+  if (minutes < to) return days.includes(String((day + 6) % 7));
+  return false;
+}
+
+/** "6 PM" or "6:30 PM" from "18:00" or "18:30". */
+export function clockLabel(hm: string): string {
+  const m = hhmm(hm);
+  if (m === null) return hm;
+  const h = Math.floor(m / 60);
+  const min = m % 60;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}${min ? `:${String(min).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** How a receipt names the order's offer. */
+export function offerLabel(order: { rewardUsed?: boolean; promoCode?: string }): string {
+  if (order.rewardUsed) return "Free item (stamp card)";
+  if (order.promoCode === "HAPPY HOUR") return "Happy hour";
+  return `Discount ${order.promoCode || ""}`.trim();
+}

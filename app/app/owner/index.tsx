@@ -14,6 +14,7 @@ import { isHttpUrl, money, parseIntInput, parseMoneyInput } from "@/lib/format";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
 import { customerTableUrl, openExternal, staffBoardPath } from "@/lib/appRole";
 import { emptyItem, useStore } from "@/lib/store";
+import { ComboPicker } from "@/components/ComboPicker";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
 import { COUNTRY_TAX_DEFAULTS, type CountryCode, type DietaryTag, type MenuItem, type ModifierGroup } from "@/lib/types";
 import {
@@ -894,6 +895,14 @@ export default function Owner() {
               onChangeText={(v) => setEditing({ ...editing, priceStr: v, price: parseMoneyInput(v) })}
               keyboardType="decimal-pad"
               placeholder="0.00"
+            />
+            <ComboPicker
+              selfId={editing.id}
+              price={editing.price}
+              includes={editing.includes || []}
+              items={items}
+              currency={cafe.currency || "INR"}
+              onChange={(ids) => setEditing({ ...editing, includes: ids })}
             />
             <Field
               label="Cost to make (only you see this)"

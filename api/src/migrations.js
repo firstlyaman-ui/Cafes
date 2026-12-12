@@ -258,6 +258,26 @@ const MIGRATIONS = [
       )`,
     ],
   },
+  {
+    version: 7,
+    name: "Happy hours and combos",
+    sqlite: [
+      "ALTER TABLE cafes ADD COLUMN hh_percent INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE cafes ADD COLUMN hh_from TEXT",
+      "ALTER TABLE cafes ADD COLUMN hh_to TEXT",
+      "ALTER TABLE cafes ADD COLUMN hh_days TEXT",
+      "ALTER TABLE cafes ADD COLUMN hh_category TEXT",
+      "ALTER TABLE items ADD COLUMN includes TEXT",
+    ],
+    postgres: [
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS hh_percent INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS hh_from TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS hh_to TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS hh_days TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS hh_category TEXT",
+      "ALTER TABLE items ADD COLUMN IF NOT EXISTS includes TEXT",
+    ],
+  },
 ];
 
 function orderItemArgs(r) {

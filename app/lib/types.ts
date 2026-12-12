@@ -49,6 +49,7 @@ export interface CafeProfile {
   stampsGoal?: number;
   /** Most a free item can be worth. 0 means any item. */
   rewardMax?: number;
+  happyHour?: HappyHour;
   /** UPI ID guests can pay to (India), like name@okhdfcbank. */
   upiId?: string;
   /** Item ids that sold most lately, for a Bestseller badge. */
@@ -119,6 +120,20 @@ export interface MenuItem {
   available: boolean;
   /** What one plate costs to make. Owner only, never shown to guests. */
   cost?: number | null;
+  /** For a combo: ids of the items it includes. */
+  includes?: string[];
+}
+
+export interface HappyHour {
+  /** Percent off; 0 means off. */
+  percent: number;
+  /** Local times as HH:MM. */
+  from: string;
+  to: string;
+  /** Days as digits, 0 Sunday to 6 Saturday. */
+  days: string;
+  /** One category, or "" for the whole menu. */
+  categoryId: string;
 }
 
 export interface CartLine {

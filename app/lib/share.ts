@@ -1,7 +1,7 @@
 import { Platform, Share } from "react-native";
 
 import { customerTableUrl } from "./appRole";
-import { gstHalfLabel, isGstSplit, money, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "./format";
+import { gstHalfLabel, isGstSplit, money, offerLabel, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "./format";
 import type { CafeProfile, MenuItem, Order } from "./types";
 
 export function diningLabel(opt?: string): string {
@@ -32,7 +32,7 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
     `Subtotal  ${money(order.subtotal, cur)}`,
   ];
   if (order.discount) {
-    lines.push(`${order.rewardUsed ? "Free item" : `Discount ${order.promoCode || ""}`.trim()}  -${money(order.discount, cur)}`);
+    lines.push(`${offerLabel(order)}  -${money(order.discount, cur)}`);
   }
   const name = order.taxName || cafe.taxName || "Tax";
   const rate = orderTaxRate(order, cafe.taxRate);

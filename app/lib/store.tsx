@@ -120,6 +120,7 @@ function mapApiCafe(c: {
   logoUrl?: string;
   stampsGoal?: number;
   rewardMax?: number;
+  happyHour?: CafeProfile["happyHour"];
 }): CafeProfile {
   const currency = (c.currency === "INR" || c.currency === "NPR" || c.currency === "USD" ? c.currency : "USD") as CafeProfile["currency"];
   const taxRate =
@@ -173,6 +174,7 @@ function mapApiCafe(c: {
     logoUrl: c.logoUrl || "",
     stampsGoal: Number(c.stampsGoal) || 0,
     rewardMax: Number(c.rewardMax) || 0,
+    happyHour: c.happyHour && typeof c.happyHour === "object" ? c.happyHour : undefined,
   };
 }
 
@@ -191,6 +193,7 @@ function mapApiItem(i: {
   available?: boolean;
   nameHi?: string | null;
   descriptionHi?: string | null;
+  includes?: string[];
 }): MenuItem {
   return {
     id: i.id,
@@ -207,6 +210,7 @@ function mapApiItem(i: {
     available: i.available !== false,
     nameHi: i.nameHi || "",
     descriptionHi: i.descriptionHi || "",
+    includes: Array.isArray(i.includes) ? i.includes.map(String) : [],
   };
 }
 
@@ -752,6 +756,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         available: item.available !== false,
         nameHi: (item.nameHi || "").trim(),
         descriptionHi: (item.descriptionHi || "").trim(),
+        includes: Array.isArray(item.includes) ? item.includes.filter((x) => x && x !== item.id) : [],
       };
       // Cost goes to the server only when the owner set it; it never stays in the shared menu state.
       const body: Record<string, unknown> = { ...clean };

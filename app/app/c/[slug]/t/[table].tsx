@@ -11,7 +11,7 @@ import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
 import { MenuBook } from "@/components/MenuBook";
 import { OptionsSheet } from "@/components/OptionsSheet";
 import { Banner, Chip, Empty, Loading } from "@/components/ui";
-import { cartTotals, padTable, tableLabel } from "@/lib/format";
+import { cartTotals, clockLabel, happyHourOn, padTable, tableLabel } from "@/lib/format";
 import { trackPageview } from "@/lib/google";
 import { categoryName, matchesSearch, t, vegKind } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
@@ -19,6 +19,7 @@ import { hapticLight } from "@/lib/haptics";
 import { colors } from "@/lib/theme";
 import type { DietaryFilter, MenuItem } from "@/lib/types";
 import { itemHasOptions } from "@/lib/modifiers";
+import { comboLine } from "@/lib/combo";
 
 function dietOk(item: MenuItem, filter: DietaryFilter) {
   if (filter === "all") return true;
@@ -165,6 +166,15 @@ export default function CafeTableMenu() {
       {(cafe.headerMessages || [])[0] ? (
         <Text style={styles.notice} numberOfLines={2}>{(cafe.headerMessages || [])[0]}</Text>
       ) : null}
+      {cafe.happyHour && happyHourOn(cafe.happyHour) ? (
+        <Text style={styles.happyLine}>
+          {t(lang, "happyNow")} {cafe.happyHour.percent}% {t(lang, "happyOff")} {t(lang, "happyOn")}{" "}
+          {cafe.happyHour.categoryId
+            ? categoryName(categories.find((c) => c.id === cafe.happyHour?.categoryId), lang)
+            : t(lang, "happyAll")}
+          , {t(lang, "happyUntil")} {clockLabel(cafe.happyHour.to)}
+        </Text>
+      ) : null}
       {(cafe.stampsGoal || 0) > 0 ? (
         <Text style={styles.stampLine}>
           {t(lang, "stampsLead")} {cafe.stampsGoal} {t(lang, "stampsTail")}
@@ -267,6 +277,7 @@ export default function CafeTableMenu() {
                   currency={cur}
                   bestseller={(cafe.bestsellers || []).includes(item.id)}
                   lang={lang}
+                  combo={comboLine(item, items, lang, cur)}
                   onOpen={() => {
                     if (item.available !== false) setSheet(item);
                   }}
@@ -344,6 +355,7 @@ const styles = StyleSheet.create({
   },
   logo: { width: 40, height: 40, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
   logoTxt: { color: colors.white, fontWeight: "800", fontSize: 18 },
+  happyLine: { paddingHorizontal: 16, paddingVertical: 6, fontSize: 13, fontWeight: "800", color: colors.dark, backgroundColor: colors.goldSoft },
   stampLine: { paddingHorizontal: 16, paddingVertical: 6, fontSize: 13, fontWeight: "700", color: colors.ready },
   notice: { paddingHorizontal: 16, paddingVertical: 8, fontSize: 13, fontWeight: "600", color: colors.muted, backgroundColor: colors.wash },
   logoImg: { width: 40, height: 40, borderRadius: 8 },

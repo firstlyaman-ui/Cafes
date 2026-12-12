@@ -8,7 +8,7 @@ import { trackPageview } from "@/lib/google";
 import { CallButtons } from "@/components/GuestTools";
 import { Btn, Loading, Screen } from "@/components/ui";
 import { t } from "@/lib/i18n";
-import { gstHalfLabel, isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy, orderTaxRate } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, offerLabel, statusLabel, tableLabel, taxLabel, waitCopy, orderTaxRate } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -189,7 +189,7 @@ export default function OrderStatusScreen() {
         {order.discount ? (
           <View style={styles.row}>
             <Text style={{ color: colors.ready, fontWeight: "700" }}>
-              {order.rewardUsed ? "Free item" : `Offer ${order.promoCode || ""}`.trim()}
+              {offerLabel(order)}
             </Text>
             <Text style={{ color: colors.ready, fontWeight: "700" }}>-{money(order.discount, cur)}</Text>
           </View>
