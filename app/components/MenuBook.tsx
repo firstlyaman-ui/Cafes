@@ -207,7 +207,11 @@ export function MenuBook({
           <Text style={styles.itemMeta}>
             {soldOut
               ? "Sold out today"
-              : [item.tags.includes("popular") ? "Popular" : "", opts ? "Choose options" : "", `${item.prepMinutes} min`]
+              : [
+                  (cafe.bestsellers || []).includes(item.id) ? "★ Bestseller" : item.tags.includes("popular") ? "Popular" : "",
+                  opts ? "Choose options" : "",
+                  `${item.prepMinutes} min`,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
           </Text>

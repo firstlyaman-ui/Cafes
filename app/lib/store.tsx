@@ -106,6 +106,7 @@ function mapApiCafe(c: {
   lastCallEnabled?: boolean;
   lastCallMessage?: string;
   lastCallEndsAt?: number | null;
+  upiId?: string;
   updatedAt?: number;
 }): CafeProfile {
   const currency = (c.currency === "INR" || c.currency === "NPR" || c.currency === "USD" ? c.currency : "USD") as CafeProfile["currency"];
@@ -126,6 +127,7 @@ function mapApiCafe(c: {
   const extraShotPrice =
     typeof c.extraShotPrice === "number" && Number.isFinite(c.extraShotPrice) ? c.extraShotPrice : sur.extraShot;
   return {
+    upiId: c.upiId || "",
     slug: c.slug,
     name: c.name,
     tagline: c.tagline,
@@ -336,7 +338,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const data = await api.getCafe(slug);
           applyCafePayload(
             slug,
-            mapApiCafe(data.cafe),
+            { ...mapApiCafe(data.cafe), bestsellers: data.bestsellers || [] },
             data.categories,
             data.items.map(mapApiItem),
             false,
@@ -400,7 +402,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const data = await api.getCafeIfChanged(slug, since);
         if ("unchanged" in data && data.unchanged) return;
         const full = data as Exclude<typeof data, { unchanged: true }>;
-        applyCafePayload(slug, mapApiCafe(full.cafe), full.categories, full.items.map(mapApiItem), false);
+        applyCafePayload(slug, { ...mapApiCafe(full.cafe), bestsellers: full.bestsellers || [] }, full.categories, full.items.map(mapApiItem), false);
       } catch (e) {
         console.warn("[cafeqred] menu check failed", e);
       }
@@ -564,7 +566,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const updated = (await api.patchCafe(s.cafeSlug, p, ownerPinRef.current)) as api.ApiCafe;
           if (updated && typeof updated === "object" && updated.name) {
             const mapped = mapApiCafe(updated);
-            setState((prev) => ({ ...prev, cafe: { ...prev.cafe, ...mapped } }));
+            setState((prev) => ({ ...prev, cafe: { ...prev.cafe, ...mapped, bestsellers: prev.cafe.bestsellers } }));
             mergeCafeListEntry(s.cafeSlug, mapped);
           }
           // Quick refresh so list order / other sessions' fields stay authoritative

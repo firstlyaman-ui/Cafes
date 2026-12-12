@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
+import { PairingSuggestion } from "@/components/PairingSuggestion";
 import { Btn, Field, Loading, Screen } from "@/components/ui";
 import { cartTotals, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
@@ -22,6 +23,8 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
   const totals = cartTotals(cart, items, cafe);
   const cur = cafe.currency || "USD";
+  // With a UPI ID the guest can pay by phone after ordering, so the bill is not cash-only.
+  const upiOn = !!cafe.upiId && cur === "INR" && !cafe.cashOnly;
   const orderingOn = cafe.orderingEnabled !== false;
   const callEnded = lastCallExpired(cafe);
   const canOrder = orderingOn && !callEnded;
@@ -160,7 +163,7 @@ export default function Checkout() {
             </View>
           ) : null}
           <View style={styles.row}>
-            <Text style={styles.due}>TOTAL DUE (CASH)</Text>
+            <Text style={styles.due}>{upiOn ? "TOTAL DUE" : "TOTAL DUE (CASH)"}</Text>
             <Text style={styles.dueAmt}>{money(totals.total, cur)}</Text>
           </View>
           <Text style={styles.wait}>Est. prep {waitCopy(totals.wait)}</Text>
@@ -172,10 +175,12 @@ export default function Checkout() {
           </View>
         ) : null}
 
+        <PairingSuggestion table={cartTable || table} subtotal={totals.subtotal} />
+
         {err ? <Text style={styles.err}>{err}</Text> : null}
 
         <Btn
-          label={busy ? "Placing…" : "Place cash order"}
+          label={busy ? "Placing…" : upiOn ? "Place order" : "Place cash order"}
           onPress={submit}
           disabled={!cart.length || busy || !canOrder}
           variant="gold"

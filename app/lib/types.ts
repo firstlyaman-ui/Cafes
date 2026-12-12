@@ -31,6 +31,10 @@ export type CurrencyCode = "USD" | "INR" | "NPR";
 export type DiningOption = "dine_in" | "takeaway";
 
 export interface CafeProfile {
+  /** UPI ID guests can pay to (India), like name@okhdfcbank. */
+  upiId?: string;
+  /** Item ids that sold most lately, for a Bestseller badge. */
+  bestsellers?: string[];
   slug: string;
   name: string;
   tagline: string;

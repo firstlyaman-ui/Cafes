@@ -81,6 +81,13 @@ const patchCafeSchema = z.object({
   last_call_ends_at: z.union([z.number(), z.string(), z.null()]).optional(),
   lastCallMinutes: z.union([z.number(), z.string()]).optional(),
   last_call_minutes: z.union([z.number(), z.string()]).optional(),
+  // A UPI ID looks like name@bank. Empty string clears it.
+  upiId: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((v) => v === "" || /^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9]{1,40}$/.test(v), "Enter a UPI ID like name@okhdfcbank")
+    .optional(),
 }).passthrough();
 
 const categorySchema = z.object({

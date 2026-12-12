@@ -114,7 +114,7 @@ describe("owner reports", () => {
 });
 
 describe("report maths", () => {
-  const cafe = { tax_rate: 5, tax_name: "GST", currency: "INR" };
+  const cafe = { tax_rate: 0.05, tax_name: "GST", currency: "INR" };
   const from = Date.UTC(2026, 11, 10, 18, 30); // Dec 11, 00:00 in India
   const to = from + 24 * 3600e3;
   const row = (id, total, extra = {}) => ({
@@ -135,6 +135,7 @@ describe("report maths", () => {
     const rep = buildReport({ cafe, from, to, orders: [row("A", 210)] });
     assert.equal(rep.close.cgst + rep.close.sgst, rep.close.taxCollected);
     assert.equal(rep.close.cgst, 5);
+    assert.equal(rep.close.taxRate, 5);
   });
 
   it("compares with the same day last week", () => {
@@ -183,5 +184,21 @@ describe("migrations", () => {
     await runMigrations(driver);
     assert.ok(first > 0);
     assert.equal(ran.length, first + 1); // only the CREATE TABLE IF NOT EXISTS for the log
+  });
+});
+
+describe("guest extras", () => {
+  it("saves the cafe's UPI ID and refuses one that isn't", async () => {
+    const bad = await srv.call("PATCH", `/cafes/${SLUG}`, { body: { upiId: "not a upi" }, headers: asOwner() });
+    assert.equal(bad.status, 400);
+    const ok = await srv.call("PATCH", `/cafes/${SLUG}`, { body: { upiId: "velvetbean@okhdfcbank" }, headers: asOwner() });
+    assert.equal(ok.status, 200);
+    const g = await srv.call("GET", `/cafes/${SLUG}`);
+    assert.equal(g.data.cafe.upiId, "velvetbean@okhdfcbank");
+  });
+
+  it("lists bestsellers with the menu", async () => {
+    const g = await srv.call("GET", `/cafes/${SLUG}`);
+    assert.ok(Array.isArray(g.data.bestsellers));
   });
 });

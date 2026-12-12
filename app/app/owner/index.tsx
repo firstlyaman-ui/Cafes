@@ -92,6 +92,7 @@ export default function Owner() {
   const [country, setCountry] = useState<string>((cafe.country || "US").toUpperCase());
   const [currency, setCurrency] = useState<string>(cafe.currency || "USD");
   const [taxName, setTaxName] = useState(cafe.taxName || "Tax");
+  const [upiId, setUpiId] = useState(cafe.upiId || "");
   const [taxPct, setTaxPct] = useState(
     String(Math.round((Number(cafe.taxRate) || 0.08) * 10000) / 100),
   );
@@ -158,6 +159,7 @@ export default function Owner() {
     setCountry((cafe.country || "US").toUpperCase());
     setCurrency(cafe.currency || "USD");
     setTaxName(cafe.taxName || "Tax");
+    setUpiId(cafe.upiId || "");
     setTaxPct(String(Math.round((Number(cafe.taxRate) || 0.08) * 10000) / 100));
     setAccent(cafe.accentColor);
   }, [cafe]);
@@ -222,6 +224,7 @@ export default function Owner() {
         currency: (currency.trim().toUpperCase() || "USD") as any,
         taxName: taxName.trim() || "Tax",
         taxRate: rate,
+        upiId: upiId.trim(),
         headerMessages: msgs,
         guestStatusEnabled: guestStatusOn,
         lastCallEnabled: lastCallOn,
@@ -553,6 +556,16 @@ export default function Owner() {
                       placeholder="13"
                       keyboardType="decimal-pad"
                     />
+                    <Field
+                      label="UPI ID for guest payments"
+                      value={upiId}
+                      onChangeText={setUpiId}
+                      placeholder="yourcafe@okhdfcbank"
+                      autoCapitalize="none"
+                    />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      With a UPI ID, guests in India get a Pay by UPI button after they order. Staff still confirm the payment on the board.
+                    </Text>
                     <Text style={{ color: colors.muted, fontSize: 12 }}>
                       Nepal: country NP → NPR + VAT 13%. Prices stay as you set them; only tax/currency labels change.
                     </Text>

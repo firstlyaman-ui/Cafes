@@ -133,6 +133,12 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    version: 2,
+    name: "cafe UPI ID for guest payments",
+    sqlite: ["ALTER TABLE cafes ADD COLUMN upi_id TEXT"],
+    postgres: ["ALTER TABLE cafes ADD COLUMN IF NOT EXISTS upi_id TEXT"],
+  },
 ];
 
 function orderItemArgs(r) {

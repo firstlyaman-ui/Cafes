@@ -46,6 +46,7 @@ export type ApiCafe = {
   lastCallEnabled?: boolean;
   lastCallMessage?: string;
   lastCallEndsAt?: number | null;
+  upiId?: string;
   updatedAt?: number;
 };
 
@@ -194,6 +195,7 @@ export function getCafe(slug: string) {
     cafe: ApiCafe;
     categories: { id: string; name: string; sort: number }[];
     items: ApiItem[];
+    bestsellers?: string[];
   }>(`/cafes/${encodeURIComponent(slug)}`);
 }
 
@@ -201,7 +203,13 @@ export function getCafe(slug: string) {
 export function getCafeIfChanged(slug: string, since: number) {
   return req<
     | { unchanged: true; updatedAt: number }
-    | { unchanged?: false; cafe: ApiCafe; categories: { id: string; name: string; sort: number }[]; items: ApiItem[] }
+    | {
+        unchanged?: false;
+        cafe: ApiCafe;
+        categories: { id: string; name: string; sort: number }[];
+        items: ApiItem[];
+        bestsellers?: string[];
+      }
   >(`/cafes/${encodeURIComponent(slug)}?since=${encodeURIComponent(String(since || 0))}`, { timeoutMs: 8000 });
 }
 

@@ -114,6 +114,7 @@ function mapCafe(row) {
       row.last_call_ends_at === undefined || row.last_call_ends_at === null || row.last_call_ends_at === ""
         ? null
         : Number(row.last_call_ends_at),
+    upiId: row.upi_id || "",
     updatedAt: row.updated_at === undefined || row.updated_at === null ? 0 : Number(row.updated_at),
     createdAt: row.created_at,
   };
@@ -605,6 +606,32 @@ async function createApp() {
     })
   );
 
+  /**
+   * Up to three items that sold most in the last 14 days, for a "Bestseller"
+   * badge. An item needs at least 3 sold to count, so a quiet week shows none.
+   */
+  const bestsellerCache = new Map();
+  async function bestsellerIds(cafeId, items) {
+    const hit = bestsellerCache.get(cafeId);
+    if (hit && hit.at > Date.now() - 10 * 60 * 1000) return hit.ids;
+    let ids = [];
+    try {
+      const rows = await store.listOrderItems(cafeId, { from: Date.now() - 14 * 24 * 60 * 60 * 1000 });
+      const live = new Set(items.map((i) => i.id));
+      const qty = new Map();
+      for (const r of rows) if (live.has(r.item_id)) qty.set(r.item_id, (qty.get(r.item_id) || 0) + Number(r.qty || 0));
+      ids = [...qty.entries()]
+        .filter(([, q]) => q >= 3)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([id]) => id);
+    } catch (e) {
+      console.warn("[bestsellers]", e.message);
+    }
+    bestsellerCache.set(cafeId, { at: Date.now(), ids });
+    return ids;
+  }
+
   app.get(
     "/cafes/:slug",
     wrap(async (req, res) => {
@@ -620,8 +647,9 @@ async function createApp() {
       }
       const categories = (await store.listCategories(cafe.id)).map(mapCategory);
       const items = (await store.listItems(cafe.id, { activeOnly: true })).map(mapItem);
+      const bestsellers = await bestsellerIds(cafe.id, items);
       res.set("Cache-Control", "no-store");
-      res.json({ cafe: mapCafe(cafe), categories, items });
+      res.json({ cafe: mapCafe(cafe), categories, items, bestsellers });
     })
   );
 
@@ -637,6 +665,7 @@ async function createApp() {
       if (b.orderingEnabled !== undefined) orderingEnabled = b.orderingEnabled ? 1 : 0;
       else if (b.ordering_enabled !== undefined) orderingEnabled = Number(b.ordering_enabled) ? 1 : 0;
 
+      if (b.upiId !== undefined) await store.setCafeUpi(cafe.id, String(b.upiId).trim());
       const updated = await store.updateCafe(cafe.id, {
         name: b.name !== undefined ? String(b.name) : null,
         tagline: b.tagline !== undefined ? String(b.tagline) : null,

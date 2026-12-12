@@ -260,7 +260,9 @@ function buildReport({ cafe, from, to, tzOffsetMin = 330, orders, prevOrders = [
   }
 
   // Daily close
-  const rate = Number(cafe.tax_rate) || 0;
+  const rawRate = Number(cafe.tax_rate) || 0;
+  // Cafes keep the rate as a fraction (0.05); show it as a percent (5).
+  const rate = rawRate > 0 && rawRate <= 1 ? Math.round(rawRate * 10000) / 100 : rawRate;
   const isGst = String(cafe.tax_name || "").toUpperCase() === "GST";
   const taxMinor = sales.reduce((s, o) => s + orderMinor(o, "tax"), 0);
   const cgst = isGst ? Math.floor(taxMinor / 2) : 0;

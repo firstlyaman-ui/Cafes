@@ -375,6 +375,10 @@ class PostgresStore {
     return this.getCafeBySlug(row.slug);
   }
 
+  async setCafeUpi(id, upiId) {
+    await this.query("UPDATE cafes SET upi_id = $1, updated_at = $2 WHERE id = $3", [upiId || null, Date.now(), id]);
+  }
+
   async updateCafe(id, fields) {
     await this.query(
       `UPDATE cafes SET

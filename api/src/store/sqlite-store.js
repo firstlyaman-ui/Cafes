@@ -117,6 +117,10 @@ class SqliteStore {
     return this.getCafeBySlug(row.slug);
   }
 
+  async setCafeUpi(id, upiId) {
+    this.db.prepare("UPDATE cafes SET upi_id = ?, updated_at = ? WHERE id = ?").run(upiId || null, Date.now(), id);
+  }
+
   async updateCafe(id, fields) {
     this.db
       .prepare(

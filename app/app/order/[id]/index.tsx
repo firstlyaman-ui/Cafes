@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, StyleSheet, Text, View } from "react-native";
 
 import { confirmOnce } from "@/lib/confirm";
 import { trackPageview } from "@/lib/google";
@@ -14,6 +14,21 @@ import { colors, radius } from "@/lib/theme";
 import type { OrderStatus } from "@/lib/types";
 
 const STEPS: OrderStatus[] = ["new", "preparing", "ready"];
+
+function upiPayLink(upiId: string, name: string, amount: number, orderId: string) {
+  const q = [
+    `pa=${encodeURIComponent(upiId)}`,
+    `pn=${encodeURIComponent(name.slice(0, 40))}`,
+    `am=${(Math.round(amount * 100) / 100).toFixed(2)}`,
+    "cu=INR",
+    `tn=${encodeURIComponent(`Order ${orderId}`)}`,
+  ];
+  return `upi://pay?${q.join("&")}`;
+}
+
+function isPhoneBrowser() {
+  return typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+}
 
 export default function OrderStatusScreen() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
@@ -80,6 +95,14 @@ export default function OrderStatusScreen() {
   const idx = STEPS.indexOf(order.status);
   const half = Math.round((order.tax / 2) * 100) / 100;
   const statusOn = cafe.guestStatusEnabled === true;
+  // UPI intent link: the guest's UPI app opens with the cafe, amount and order number filled in.
+  // Only on phones (desktop browsers can't open upi://) and only while payment is still due.
+  const upiLink =
+    order.status === "new" && cafe.upiId && cur === "INR" && Platform.OS !== "web"
+      ? upiPayLink(cafe.upiId, cafe.name, order.total, order.id)
+      : order.status === "new" && cafe.upiId && cur === "INR" && isPhoneBrowser()
+        ? upiPayLink(cafe.upiId, cafe.name, order.total, order.id)
+        : "";
 
   return (
     <Screen maxWidth={560}>
@@ -136,6 +159,14 @@ export default function OrderStatusScreen() {
             : "Staff has taken payment. Kitchen is working on your order."}
         </Text>
         <Text style={styles.wait}>Estimated wait {waitCopy(order.estimatedWait)}</Text>
+        {upiLink ? (
+          <View style={{ marginTop: 12, gap: 6 }}>
+            <Btn label={`Pay ${money(order.total, cur)} by UPI`} variant="gold" onPress={() => void Linking.openURL(upiLink)} />
+            <Text style={styles.pay}>
+              Opens your UPI app with the amount filled in. Or pay to {cafe.upiId} and show the payment screen at the counter.
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.card}>

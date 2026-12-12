@@ -267,6 +267,7 @@ export default function CafeTableMenu() {
                   categoryName={catName}
                   qty={q}
                   currency={cur}
+                  bestseller={(cafe.bestsellers || []).includes(item.id)}
                   onOpen={() => {
                     if (item.available !== false) setSheet(item);
                   }}

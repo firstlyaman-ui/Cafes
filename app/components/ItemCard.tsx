@@ -15,6 +15,7 @@ export function ItemCard({
   onInc,
   onDec,
   currency = "USD",
+  bestseller = false,
 }: {
   item: MenuItem;
   categoryName: string;
@@ -24,6 +25,7 @@ export function ItemCard({
   onInc: () => void;
   onDec: () => void;
   currency?: string;
+  bestseller?: boolean;
 }) {
   const soldOut = item.available === false;
   return (
@@ -38,7 +40,8 @@ export function ItemCard({
         <Photo uri={item.image} height={148}>
           <View style={styles.badges}>
             {soldOut ? <Tag label="Sold out" dark /> : null}
-            {!soldOut && item.tags.includes("popular") ? <Tag label="Popular" gold /> : null}
+            {!soldOut && bestseller ? <Tag label="Bestseller" gold /> : null}
+            {!soldOut && !bestseller && item.tags.includes("popular") ? <Tag label="Popular" gold /> : null}
             {item.tags.includes("veg") ? <Tag label="Veg" /> : null}
             {item.tags.includes("vegan") ? <Tag label="Vegan" dark /> : null}
             {item.tags.includes("gf") ? <Tag label="GF" /> : null}
