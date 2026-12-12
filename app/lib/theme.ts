@@ -9,7 +9,7 @@ export const colors = {
   bg: "#FAF8F5",
   ink: "#1C1917",
   muted: "#57534E",
-  faint: "#8A847D",
+  faint: "#736C64", // 4.5:1 or better on bg, wash and paper (WCAG AA)
   line: "#E7E3DD",
   wash: "#F2EFEA",
   gold: "#E8B62C",
