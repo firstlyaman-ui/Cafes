@@ -2,12 +2,11 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 
 import { RoleGuard } from "@/components/RoleGuard";
-import { APP_ROLE } from "@/lib/appRole";
 import { StoreProvider } from "@/lib/store";
 import { colors } from "@/lib/theme";
 
 export const unstable_settings = {
-  initialRouteName: APP_ROLE === "staff" ? "staff/index" : APP_ROLE === "owner" ? "owner/index" : "index",
+  initialRouteName: "index",
 };
 
 export default function RootLayout() {

@@ -1,6 +1,11 @@
-/** Build-time app role for the three CafeQred web deployments. */
+/**
+ * Build-time app role.
+ * "all" is the one CafeQred site: guest menu, staff board (/staff) and owner
+ * setup (/owner) on one address. "staff" and "owner" are the old separate
+ * sites; they now only forward visitors to the same page on the one site.
+ */
 
-export type AppRole = "customer" | "staff" | "owner";
+export type AppRole = "all" | "staff" | "owner";
 
 /**
  * Expo/Metro only inlines *static* `process.env.EXPO_PUBLIC_*` access.
@@ -8,34 +13,32 @@ export type AppRole = "customer" | "staff" | "owner";
  * browser — which previously made every role build behave as "customer".
  */
 function normalizeRole(raw: string | undefined): AppRole {
-  const r = (raw || "customer").toLowerCase().replace(/_/g, "-");
+  const r = (raw || "all").toLowerCase().replace(/_/g, "-");
   if (r === "staff" || r === "cafeqr-staff" || r === "cafeqred-staff") return "staff";
   if (r === "owner" || r === "cafeqr-owner" || r === "cafeqred-owner") return "owner";
-  if (r === "customer" || r === "cafeqr" || r === "cafeqred" || r === "guest") return "customer";
-  return "customer";
+  return "all";
 }
 
 export const APP_ROLE: AppRole = normalizeRole(
   typeof process !== "undefined" ? process.env.EXPO_PUBLIC_APP_ROLE : undefined,
 );
 
+/** True on an old staff or owner address that should send people to the one site. */
+export const IS_LEGACY_FORWARDER = APP_ROLE !== "all";
+
 export const CUSTOMER_URL = (
   (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_CUSTOMER_URL : undefined) ||
   "https://cafeqred.vercel.app"
 ).replace(/\/$/, "");
 
-export const STAFF_URL = (
-  (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_STAFF_URL : undefined) ||
-  "https://cafeqred-staff.vercel.app"
-).replace(/\/$/, "");
+/** Staff board and owner setup live on the one site, at /staff and /owner. */
+export const STAFF_URL = CUSTOMER_URL;
 
-export const OWNER_URL = (
-  (typeof process !== "undefined" ? process.env.EXPO_PUBLIC_OWNER_URL : undefined) ||
-  "https://cafeqred-owner.vercel.app"
-).replace(/\/$/, "");
+export const OWNER_URL = CUSTOMER_URL;
 
+/** The one site serves guests, staff and owners. */
 export function isCustomerApp() {
-  return APP_ROLE === "customer";
+  return APP_ROLE === "all";
 }
 export function isStaffApp() {
   return APP_ROLE === "staff";
@@ -44,31 +47,31 @@ export function isOwnerApp() {
   return APP_ROLE === "owner";
 }
 
-/** Initial route for this role build. */
+/** Initial route for this build. */
 export function roleHomePath(): string {
   if (APP_ROLE === "staff") return "/staff";
   if (APP_ROLE === "owner") return "/owner";
   return "/";
 }
 
-/**
- * Path prefixes allowed in this role build.
- * Customer: guest flows only. Staff: board + QR. Owner: setup only.
- */
-export function pathAllowedForRole(pathname: string): boolean {
-  const p = pathname.split("?")[0] || "/";
-  if (APP_ROLE === "customer") {
-    if (p === "/owner" || p.startsWith("/owner/")) return false;
-    if (p === "/staff" || p.startsWith("/staff/")) return false;
-    return true;
-  }
-  if (APP_ROLE === "staff") {
-    if (p === "/" || p === "/index" || p === "/staff" || p.startsWith("/staff/")) return true;
-    return false;
-  }
-  // owner
-  if (p === "/" || p === "/index" || p === "/owner" || p.startsWith("/owner/")) return true;
-  return false;
+/** Every page is served by the one site; old sites forward everything. */
+export function pathAllowedForRole(_pathname: string): boolean {
+  return APP_ROLE === "all";
+}
+
+/** Same page on the one site, for an old staff or owner address. */
+export function forwardUrl(pathname: string, search = ""): string {
+  let p = pathname && pathname !== "/" ? pathname : roleHomePath();
+  if (!p.startsWith("/")) p = `/${p}`;
+  return `${CUSTOMER_URL}${p}${search || ""}`;
+}
+
+/** In-site paths, for buttons that move between guest, staff and owner. */
+export function staffBoardPath(slug?: string) {
+  return slug ? `/staff?slug=${encodeURIComponent(slug)}` : "/staff";
+}
+export function ownerSetupPath(slug?: string) {
+  return slug ? `/owner?slug=${encodeURIComponent(slug)}` : "/owner";
 }
 
 export function staffBoardUrl(slug?: string) {

@@ -1,60 +1,47 @@
-import { Redirect, usePathname, useSegments } from "expo-router";
+import { usePathname } from "expo-router";
+import { useEffect } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import {
-  APP_ROLE,
-  CUSTOMER_URL,
-  OWNER_URL,
-  STAFF_URL,
-  openExternal,
-  pathAllowedForRole,
-  roleHomePath,
-} from "@/lib/appRole";
+import { IS_LEGACY_FORWARDER, forwardUrl } from "@/lib/appRole";
 import { colors } from "@/lib/theme";
 import { Btn } from "./ui";
 
 /**
- * Layout-level isolation: redirect home for role, and block forbidden paths.
- * Metro blockList also omits other-role screens from the bundle.
+ * CafeQred is one site now: guest menu, /staff and /owner on one address.
+ * The old staff and owner addresses still build this app with their old
+ * role; they forward each visitor to the same page on the one site.
  */
 export function RoleGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const segments = useSegments();
 
-  if (APP_ROLE === "staff" && (pathname === "/" || pathname === "")) {
-    return <Redirect href={"/staff" as any} />;
-  }
-  if (APP_ROLE === "owner" && (pathname === "/" || pathname === "")) {
-    return <Redirect href={"/owner" as any} />;
-  }
+  useEffect(() => {
+    if (!IS_LEGACY_FORWARDER || typeof window === "undefined") return;
+    const target = forwardUrl(window.location.pathname, window.location.search);
+    // Never loop if the one site's address points back here by mistake.
+    if (!target.startsWith(window.location.origin + "/")) window.location.replace(target);
+  }, []);
 
-  const path = pathname || "/" + (segments || []).join("/");
-  const allowed = pathAllowedForRole(path);
+  if (!IS_LEGACY_FORWARDER) return <>{children}</>;
 
-  if (!allowed) {
-    const other =
-      path.startsWith("/staff") || path === "/staff"
-        ? { label: "Open staff app", url: STAFF_URL }
-        : path.startsWith("/owner") || path === "/owner"
-          ? { label: "Open owner app", url: OWNER_URL }
-          : { label: "Open guest menu", url: CUSTOMER_URL };
-
-    return (
-      <View style={styles.wrap}>
-        <Text style={styles.k}>{APP_ROLE.toUpperCase()} APP</Text>
-        <Text style={styles.h}>Wrong app for this page</Text>
-        <Text style={styles.body}>
-          This build only serves {APP_ROLE} flows. Use the matching CafeQred app URL instead.
-        </Text>
-        <View style={{ gap: 10, marginTop: 16, width: "100%", maxWidth: 360 }}>
-          <Btn label={other.label} onPress={() => openExternal(other.url)} variant="gold" />
-          <Btn label="Go to home" href={roleHomePath() as any} variant="outline" />
-        </View>
+  const target = forwardUrl(pathname || "/");
+  return (
+    <View style={styles.wrap}>
+      <Text style={styles.k}>CAFEQRED</Text>
+      <Text style={styles.h}>CafeQred has moved</Text>
+      <Text style={styles.body}>
+        Guest menu, staff board and owner setup are now on one site. Taking you there now.
+      </Text>
+      <View style={{ gap: 10, marginTop: 16, width: "100%", maxWidth: 360 }}>
+        <Btn
+          label="Open CafeQred"
+          onPress={() => {
+            if (typeof window !== "undefined") window.location.replace(target);
+          }}
+          variant="gold"
+        />
       </View>
-    );
-  }
-
-  return <>{children}</>;
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

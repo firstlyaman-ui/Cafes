@@ -10,7 +10,7 @@ import { Banner, Btn, Chip, Field, Loading, Screen, Toggle } from "@/components/
 import { tableUrlFor } from "@/lib/api";
 import { isHttpUrl, money, parseIntInput, parseMoneyInput } from "@/lib/format";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
-import { customerTableUrl, openExternal, staffBoardUrl } from "@/lib/appRole";
+import { customerTableUrl, openExternal, staffBoardPath } from "@/lib/appRole";
 import { emptyItem, useStore } from "@/lib/store";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
 import { COUNTRY_TAX_DEFAULTS, type CountryCode, type DietaryTag, type MenuItem, type ModifierGroup } from "@/lib/types";
@@ -351,7 +351,7 @@ export default function Owner() {
           </View>
           <ActionStrip>
             <Btn label="Open guest menu" onPress={() => openExternal(customerTableUrl(slug, "04"))} variant="outline" />
-            <Btn label="Staff app" onPress={() => openExternal(staffBoardUrl(slug))} variant="gold" />
+            <Btn label="Staff board" href={staffBoardPath(slug) as any} variant="gold" />
             <Btn label="Sign out" onPress={() => setOwnerOk(false)} variant="outline" />
           </ActionStrip>
         </View>

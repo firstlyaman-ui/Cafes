@@ -5,7 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { confirmOnce } from "@/lib/confirm";
 import { LoginGate } from "@/components/LoginGate";
 import { ActionStrip, SwipePager } from "@/components/SwipePager";
-import { openExternal, ownerSetupUrl } from "@/lib/appRole";
+import { ownerSetupPath } from "@/lib/appRole";
 import { Btn, Chip, Field, Loading, Screen } from "@/components/ui";
 import { changeDue, daySummary, parseCash, prepProgress, quickTenders } from "@/lib/kitchen";
 import { printReceiptText } from "@/lib/print";
@@ -300,7 +300,7 @@ export default function Staff() {
               setSoundOn((v) => !v);
             }}
           />
-          <Btn label="Owner" onPress={() => openExternal(ownerSetupUrl(slug))} variant="outline" />
+          <Btn label="Owner" href={ownerSetupPath(slug) as any} variant="outline" />
           <Btn label="Sign out" onPress={() => setStaffOk(false)} variant="outline" />
         </ActionStrip>
       </View>

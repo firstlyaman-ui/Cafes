@@ -2,18 +2,16 @@ const { getDefaultConfig } = require("expo/metro-config");
 const path = require("path");
 
 const config = getDefaultConfig(__dirname);
-const role = String(process.env.EXPO_PUBLIC_APP_ROLE || "customer").toLowerCase();
+const role = String(process.env.EXPO_PUBLIC_APP_ROLE || "all").toLowerCase();
 
-/** Exclude other-role route files so they are never registered in this build. */
+/**
+ * The one CafeQred site bundles every screen. The old staff and owner
+ * addresses only forward visitors, so they leave out the screens they never show.
+ */
 const appDir = path.resolve(__dirname, "app");
 const blockPatterns = [];
 
-if (role === "customer") {
-  blockPatterns.push(
-    new RegExp(`${escapeRe(appDir)}[/\\\\]owner([/\\\\]|$)`),
-    new RegExp(`${escapeRe(appDir)}[/\\\\]staff([/\\\\]|$)`),
-  );
-} else if (role === "staff") {
+if (role === "staff") {
   blockPatterns.push(
     new RegExp(`${escapeRe(appDir)}[/\\\\]owner([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]c([/\\\\]|$)`),

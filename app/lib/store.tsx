@@ -10,7 +10,6 @@ import React, {
 } from "react";
 
 import * as api from "./api";
-import { APP_ROLE } from "./appRole";
 import { cartTotals, genConfirmCode, lineUnitPrice, nid, orderCode, orderPrefixFromSlug } from "./format";
 import { demoCafe, demoCategories, demoItems, demoOrders } from "./seed";
 import type {
@@ -38,7 +37,8 @@ function errMsg(e: unknown, fallback = "Request failed"): string {
   return fallback;
 }
 
-const KEY = `cafeqr-${APP_ROLE}-v2`;
+// Same storage key the guest site always used, so carts and guest names survive the move to one site.
+const KEY = "cafeqr-customer-v2";
 const DEFAULT_SLUG = "velvet-bean";
 
 function newClientKey(): string {
@@ -403,9 +403,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [loadCafe, applyCafePayload],
   );
 
-  /** Owner/staff builds: after auth, only the session cafe — never a multi-cafe picker list. */
+  /** Signed-in staff or owner: only the session cafe, never a multi-cafe picker list. */
   const scopeListToSession = useCallback((list: api.ApiCafeListItem[], slug?: string) => {
-    if (APP_ROLE === "customer") return list;
     if (!(ownerOkRef.current || staffOkRef.current)) return list;
     const s = (slug || stateRef.current.cafeSlug || "").trim();
     if (!s) return list;
@@ -534,7 +533,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         accentColor: cafe.accentColor,
       };
       // Staff/owner session: keep only the logged-in cafe in the list
-      if (APP_ROLE !== "customer" && (ownerOkRef.current || staffOkRef.current)) {
+      if (ownerOkRef.current || staffOkRef.current) {
         return [entry];
       }
       if (!list.length) return [entry];
