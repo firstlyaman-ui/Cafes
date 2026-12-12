@@ -252,6 +252,8 @@ interface Store extends Persist {
   addToCart: (itemId: string, opts?: { milk?: MilkOption | string; extraShot?: boolean; selections?: ModifierSelection[] }, table?: string) => void;
   setQty: (lineId: string, qty: number) => void;
   removeLine: (lineId: string) => void;
+  /** Change a bag line's options and quantity in place; merges into an identical line if one exists. */
+  updateLine: (lineId: string, opts: { milk?: MilkOption | string; extraShot?: boolean; selections?: ModifierSelection[] }, qty: number) => void;
   clearCart: () => void;
   placeOrder: (input: {
     table: string;
@@ -861,6 +863,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [patch],
   );
 
+  const updateLine = useCallback(
+    (lineId: string, opts: { milk?: MilkOption | string; extraShot?: boolean; selections?: ModifierSelection[] }, qty: number) =>
+      patch((s) => {
+        const line = s.cart.find((l) => l.lineId === lineId);
+        if (!line) return s;
+        if (qty <= 0) return { ...s, cart: s.cart.filter((l) => l.lineId !== lineId) };
+        const selKey = selectionsKey(opts.selections);
+        const twin = s.cart.find(
+          (l) =>
+            l.lineId !== lineId &&
+            l.itemId === line.itemId &&
+            selectionsKey(l.selections) === selKey &&
+            l.milk === opts.milk &&
+            Boolean(l.extraShot) === Boolean(opts.extraShot),
+        );
+        if (twin) {
+          return {
+            ...s,
+            cart: s.cart
+              .filter((l) => l.lineId !== lineId)
+              .map((l) => (l.lineId === twin.lineId ? { ...l, qty: l.qty + qty } : l)),
+          };
+        }
+        return {
+          ...s,
+          cart: s.cart.map((l) =>
+            l.lineId === lineId
+              ? { ...l, qty, milk: opts.milk as MilkOption | undefined, extraShot: opts.extraShot, selections: opts.selections }
+              : l,
+          ),
+        };
+      }),
+    [patch],
+  );
+
   const clearCart = useCallback(() => patch((s) => ({ ...s, cart: [], cartTable: null })), [patch]);
 
   const placeOrder = useCallback(
@@ -1283,6 +1320,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       setQty,
       removeLine,
+      updateLine,
       clearCart,
       placeOrder,
       setOrderStatus,
@@ -1324,6 +1362,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       setQty,
       removeLine,
+      updateLine,
       clearCart,
       placeOrder,
       setOrderStatus,

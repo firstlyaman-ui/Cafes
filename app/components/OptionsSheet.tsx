@@ -24,16 +24,43 @@ export type AddOpts = {
   selections?: ModifierSelection[];
 };
 
+export type EditLine = { selections?: ModifierSelection[]; milk?: string; extraShot?: boolean; qty: number };
+
+/** Turn a saved bag line back into ticked options for the popup. */
+function pickedFromLine(mods: ReturnType<typeof effectiveModifiers>, line: EditLine): PickedOptions {
+  const out: PickedOptions = {};
+  if (line.selections?.length) {
+    for (const s of line.selections) {
+      const g = mods.find((m) => m.id === s.groupId);
+      if (!g || !g.options.some((o) => o.id === s.optionId)) continue;
+      out[g.id] = [...(out[g.id] || []), s.optionId];
+    }
+    return out;
+  }
+  // Older lines saved only milk and extra-shot flags.
+  for (const g of mods) {
+    const name = g.name.toLowerCase();
+    if (line.milk && name.includes("milk")) {
+      const o = g.options.find((x) => x.name.toLowerCase().startsWith(String(line.milk).toLowerCase()));
+      if (o) out[g.id] = [o.id];
+    }
+    if (line.extraShot && name.includes("shot") && g.options[0]) out[g.id] = [g.options[0].id];
+  }
+  return out;
+}
+
 function Inner({
   item,
   accent,
   onClose,
   onAdd,
+  edit,
 }: {
   item: MenuItem;
   accent: string;
   onClose: () => void;
   onAdd: (opts: AddOpts, qty: number) => void;
+  edit?: EditLine;
 }) {
   const { cafe } = useStore();
   const cur = cafe?.currency || "USD";
@@ -47,8 +74,15 @@ function Inner({
     [item, cafe?.currency, cafe?.altMilkPrice, cafe?.extraShotPrice],
   );
 
-  const [picked, setPicked] = useState<PickedOptions>(() => initialPicked(mods));
-  const [qty, setQty] = useState(1);
+  const [picked, setPicked] = useState<PickedOptions>(() => {
+    if (!edit) return initialPicked(mods);
+    // Keep required groups filled even if the menu changed since the line was added.
+    const fromLine = pickedFromLine(mods, edit);
+    const base = initialPicked(mods);
+    for (const g of mods) if (g.required && !fromLine[g.id] && base[g.id]) fromLine[g.id] = base[g.id];
+    return fromLine;
+  });
+  const [qty, setQty] = useState(edit?.qty ?? 1);
 
   const selections: ModifierSelection[] = selectionsFromPicked(mods, picked);
   const missing = missingRequired(mods, selections);
@@ -128,10 +162,10 @@ function Inner({
           }}
           style={[styles.addOrder, missing ? { opacity: 0.5 } : null]}
           accessibilityRole="button"
-          accessibilityLabel={missing || "Add to order"}
+          accessibilityLabel={missing || (edit ? "Save changes" : "Add to order")}
           accessibilityState={{ disabled: !!missing }}
         >
-          <Text style={styles.addOrderTxt}>{missing ? missing.toUpperCase() : "ADD TO ORDER"}</Text>
+          <Text style={styles.addOrderTxt}>{missing ? missing.toUpperCase() : edit ? "SAVE CHANGES" : "ADD TO ORDER"}</Text>
           <View style={[styles.priceInset, { backgroundColor: accent }]}>
             <Text style={styles.priceInsetTxt}>{money(total, cur)}</Text>
           </View>
@@ -146,11 +180,14 @@ export function OptionsSheet({
   accent,
   onClose,
   onAdd,
+  edit,
 }: {
   item: MenuItem | null;
   accent: string;
   onClose: () => void;
   onAdd: (opts: AddOpts, qty: number) => void;
+  /** When set, the popup opens on this bag line's options and saves changes instead of adding. */
+  edit?: EditLine;
 }) {
   if (!item) return null;
   return (
@@ -158,7 +195,7 @@ export function OptionsSheet({
       <View style={styles.bak}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close options" />
         <View style={styles.center}>
-          <Inner key={item.id} item={item} accent={accent} onClose={onClose} onAdd={onAdd} />
+          <Inner key={item.id} item={item} accent={accent} onClose={onClose} onAdd={onAdd} edit={edit} />
         </View>
       </View>
     </Modal>

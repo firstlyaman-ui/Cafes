@@ -8,6 +8,7 @@ import { CartDrawer } from "@/components/CartDrawer";
 import { HeaderTicker } from "@/components/HeaderTicker";
 import { ItemCard } from "@/components/ItemCard";
 import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
+import { MenuBook } from "@/components/MenuBook";
 import { OptionsSheet } from "@/components/OptionsSheet";
 import { Banner, Chip, Empty, Loading } from "@/components/ui";
 import { WelcomeModal } from "@/components/WelcomeModal";
@@ -36,6 +37,8 @@ export default function CafeTableMenu() {
   const [diet, setDiet] = useState<DietaryFilter>("all");
   const [sheet, setSheet] = useState<MenuItem | null>(null);
   const [bag, setBag] = useState(false);
+  // The menu opens as a full-screen book when a guest arrives; closing it shows the list view.
+  const [book, setBook] = useState(true);
   const [welcomeOn, setWelcomeOn] = useState(true);
   const [search, setSearch] = useState("");
   const listRef = useRef<ScrollView>(null);
@@ -158,6 +161,9 @@ export default function CafeTableMenu() {
         <View style={styles.tableChip}>
           <Text style={styles.tableChipTxt}>{tableLabel(table)}</Text>
         </View>
+        <Pressable onPress={() => setBook(true)} style={styles.bagBtn} accessibilityRole="button" accessibilityLabel="Open menu book">
+          <Text style={styles.bagTxt}>MENU</Text>
+        </Pressable>
         <Pressable onPress={() => setBag(true)} style={styles.bagBtn} accessibilityLabel="Open bag">
           <Text style={styles.bagTxt}>BAG</Text>
           {totals.count > 0 ? (
@@ -227,6 +233,11 @@ export default function CafeTableMenu() {
             <Banner kind="err">Menu may be stale — connection issue. Orders might not reach the kitchen.</Banner>
           </View>
         ) : null}
+
+        <Pressable onPress={() => setBook(true)} style={styles.bookCard} accessibilityRole="button" accessibilityLabel="Open the menu book">
+          <Text style={styles.bookCardTitle}>Browse the menu like a book</Text>
+          <Text style={styles.bookCardBody}>Full screen, one page per section. Add and change items right on the page.</Text>
+        </Pressable>
 
         <View style={styles.searchWrap}>
           <TextInput
@@ -304,6 +315,17 @@ export default function CafeTableMenu() {
         }}
       />
       <CartDrawer open={bag} onClose={() => setBag(false)} table={table} />
+      <MenuBook
+        open={book}
+        onClose={() => setBook(false)}
+        table={table}
+        canOrder={canCheckout}
+        closedLabel={!orderingOn ? "Ordering paused" : "Last call ended"}
+        onCheckout={() => {
+          setBook(false);
+          router.push({ pathname: "/checkout", params: { table, slug } } as any);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -358,6 +380,17 @@ const styles = StyleSheet.create({
   chips: { paddingHorizontal: 16, paddingBottom: 6, alignItems: "center" },
   list: { paddingHorizontal: 14, paddingTop: 4 },
   row: { marginBottom: 12 },
+  bookCard: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.ink,
+    backgroundColor: "#FBF8F1",
+  },
+  bookCardTitle: { fontSize: 16, fontWeight: "800", color: colors.ink },
+  bookCardBody: { fontSize: 14, color: colors.muted, marginTop: 4, lineHeight: 20 },
   searchWrap: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   search: {
     borderWidth: 1,
