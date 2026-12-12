@@ -287,10 +287,78 @@ class SqliteStore {
     this.db.prepare("DELETE FROM items WHERE id = ?").run(id);
   }
 
-  async listOrders(cafeId) {
+  /**
+   * opts.since: only orders changed after this time (ms).
+   * opts.from: only orders created at or after this time (ms).
+   * opts.limit: newest first, at most this many.
+   */
+  async listOrders(cafeId, opts = {}) {
+    const where = ["cafe_id = ?"];
+    const args = [cafeId];
+    if (Number(opts.since) > 0) {
+      where.push("updated_at > ?");
+      args.push(Number(opts.since));
+    }
+    if (Number(opts.from) > 0) {
+      where.push("created_at >= ?");
+      args.push(Number(opts.from));
+    }
+    const limit = Math.max(1, Math.min(2000, Number(opts.limit) || 2000));
     return this.db
-      .prepare("SELECT * FROM orders WHERE cafe_id = ? ORDER BY created_at DESC")
-      .all(cafeId);
+      .prepare(`SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ${limit}`)
+      .all(...args);
+  }
+
+  async getOrderByClientKey(cafeId, clientKey) {
+    if (!clientKey) return null;
+    return (
+      this.db.prepare("SELECT * FROM orders WHERE cafe_id = ? AND client_key = ?").get(cafeId, clientKey) || null
+    );
+  }
+
+  /** Update status and its bookkeeping in one write. */
+  async setOrderStatus(id, cafeId, fields) {
+    this.db
+      .prepare(
+        `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?
+         WHERE id = ? AND cafe_id = ?`
+      )
+      .run(
+        fields.status,
+        fields.prev_status ?? "",
+        fields.status_at ?? 0,
+        fields.cancel_reason ?? "",
+        fields.cancelled_by ?? "",
+        fields.updated_at,
+        id,
+        cafeId
+      );
+    return this.getOrder(id, cafeId);
+  }
+
+  async bumpConfirmTries(id, cafeId) {
+    this.db
+      .prepare("UPDATE orders SET confirm_tries = COALESCE(confirm_tries, 0) + 1 WHERE id = ? AND cafe_id = ?")
+      .run(id, cafeId);
+    const r = this.db.prepare("SELECT confirm_tries FROM orders WHERE id = ? AND cafe_id = ?").get(id, cafeId);
+    return Number(r?.confirm_tries) || 0;
+  }
+
+  async getAuthFailure(key) {
+    return this.db.prepare("SELECT * FROM auth_failures WHERE key = ?").get(key) || null;
+  }
+
+  async putAuthFailure(row) {
+    this.db
+      .prepare(
+        `INSERT INTO auth_failures (key, count, window_start, locked_until) VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET count = excluded.count, window_start = excluded.window_start, locked_until = excluded.locked_until`
+      )
+      .run(row.key, row.count, row.window_start, row.locked_until);
+  }
+
+  async clearAuthFailure(key) {
+    this.db.prepare("DELETE FROM auth_failures WHERE key = ?").run(key);
   }
 
   async getOrder(id, cafeId) {
@@ -304,8 +372,8 @@ class SqliteStore {
   async createOrder(row) {
     this.db
       .prepare(
-        `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         row.id,
@@ -324,7 +392,9 @@ class SqliteStore {
         row.confirm_code ?? "",
         row.dining_option ?? "dine_in",
         row.created_at,
-        row.updated_at
+        row.updated_at,
+        row.client_key || null,
+        row.created_at
       );
     return this.db.prepare("SELECT * FROM orders WHERE id = ?").get(row.id);
   }

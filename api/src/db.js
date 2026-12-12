@@ -2,7 +2,11 @@ const fs = require("fs");
 const path = require("path");
 
 const ON_VERCEL = !!(process.env.VERCEL || process.env.VERCEL_ENV);
-const DATA_DIR = ON_VERCEL ? path.join("/tmp", "cafeqr-data") : path.join(__dirname, "..", "data");
+const DATA_DIR = process.env.CAFEQR_DATA_DIR
+  ? path.resolve(process.env.CAFEQR_DATA_DIR)
+  : ON_VERCEL
+    ? path.join("/tmp", "cafeqr-data")
+    : path.join(__dirname, "..", "data");
 const DB_PATH = path.join(DATA_DIR, "cafeqr.db");
 
 let Database;
@@ -213,6 +217,13 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS idx_categories_cafe ON categories(cafe_id);
 CREATE INDEX IF NOT EXISTS idx_items_cafe ON items(cafe_id);
 CREATE INDEX IF NOT EXISTS idx_orders_cafe ON orders(cafe_id);
+
+CREATE TABLE IF NOT EXISTS auth_failures (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 function columnNames(adapter, table) {
@@ -309,6 +320,25 @@ function migrate(adapter) {
   if (orderCols.length && !orderCols.includes("tax_name")) {
     adapter.exec("ALTER TABLE orders ADD COLUMN tax_name TEXT DEFAULT ''");
   }
+  for (const [col, ddl] of [
+    ["client_key", "TEXT"],
+    ["prev_status", "TEXT DEFAULT ''"],
+    ["status_at", "INTEGER DEFAULT 0"],
+    ["cancel_reason", "TEXT DEFAULT ''"],
+    ["cancelled_by", "TEXT DEFAULT ''"],
+    ["confirm_tries", "INTEGER DEFAULT 0"],
+  ]) {
+    if (orderCols.length && !orderCols.includes(col)) {
+      adapter.exec(`ALTER TABLE orders ADD COLUMN ${col} ${ddl}`);
+    }
+  }
+  try {
+    adapter.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_key ON orders(cafe_id, client_key) WHERE client_key IS NOT NULL"
+    );
+    adapter.exec("CREATE INDEX IF NOT EXISTS idx_orders_cafe_created ON orders(cafe_id, created_at)");
+    adapter.exec("CREATE INDEX IF NOT EXISTS idx_orders_cafe_updated ON orders(cafe_id, updated_at)");
+  } catch (_) {}
 
   // Backfill tax defaults from currency when missing / legacy rows
   try {

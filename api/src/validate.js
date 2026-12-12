@@ -126,7 +126,13 @@ const orderLineSchema = z.object({
 }).passthrough();
 
 const placeOrderSchema = z.object({
+  /** Ignored: the server always picks the order number. */
   id: z.string().optional(),
+  /** Same key on a retry returns the first order instead of making a second one. */
+  clientKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{8,64}$/, "clientKey must be 8-64 letters, digits, - or _")
+    .optional(),
   table: z.union([z.string(), z.number()]).optional(),
   table_no: z.union([z.string(), z.number()]).optional(),
   guestName: z.string().optional(),

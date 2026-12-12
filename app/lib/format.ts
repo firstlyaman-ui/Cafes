@@ -249,8 +249,12 @@ export function orderPrefixFromSlug(slug: string): string {
   return String(slug).slice(0, 2).toUpperCase() || "CQ";
 }
 
+/** Demo-only (offline) code; real orders get theirs from the server. Same style: 6 easy-to-read characters. */
 export function genConfirmCode(): string {
-  return String(1000 + Math.floor(Math.random() * 9000));
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++) out += abc[Math.floor(Math.random() * abc.length)];
+  return out;
 }
 
 export function timeAgo(ts: number): string {

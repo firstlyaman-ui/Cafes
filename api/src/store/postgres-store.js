@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS idx_categories_cafe ON categories(cafe_id);
 CREATE INDEX IF NOT EXISTS idx_items_cafe ON items(cafe_id);
 CREATE INDEX IF NOT EXISTS idx_orders_cafe ON orders(cafe_id);
+
+CREATE TABLE IF NOT EXISTS auth_failures (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start BIGINT NOT NULL DEFAULT 0,
+  locked_until BIGINT NOT NULL DEFAULT 0
+);
 `;
 
 function normalizeCafe(row) {
@@ -133,6 +140,8 @@ function normalizeOrder(row) {
     estimated_wait: Number(row.estimated_wait),
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
+    status_at: Number(row.status_at) || 0,
+    confirm_tries: Number(row.confirm_tries) || 0,
   };
 }
 
@@ -180,6 +189,15 @@ class PostgresStore {
       `ALTER TABLE cafes ADD COLUMN IF NOT EXISTS last_call_enabled INTEGER DEFAULT 0`,
       `ALTER TABLE cafes ADD COLUMN IF NOT EXISTS last_call_message TEXT DEFAULT ''`,
       `ALTER TABLE cafes ADD COLUMN IF NOT EXISTS last_call_ends_at BIGINT`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_key TEXT`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS prev_status TEXT DEFAULT ''`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS status_at BIGINT DEFAULT 0`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason TEXT DEFAULT ''`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_by TEXT DEFAULT ''`,
+      `ALTER TABLE orders ADD COLUMN IF NOT EXISTS confirm_tries INTEGER DEFAULT 0`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_key ON orders(cafe_id, client_key) WHERE client_key IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_cafe_created ON orders(cafe_id, created_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_orders_cafe_updated ON orders(cafe_id, updated_at)`,
     ];
     for (const sql of alters) {
       try {
@@ -528,12 +546,82 @@ class PostgresStore {
     await this.query("DELETE FROM items WHERE id = $1", [id]);
   }
 
-  async listOrders(cafeId) {
+  async listOrders(cafeId, opts = {}) {
+    const where = ["cafe_id = $1"];
+    const args = [cafeId];
+    if (Number(opts.since) > 0) {
+      args.push(Number(opts.since));
+      where.push(`updated_at > $${args.length}`);
+    }
+    if (Number(opts.from) > 0) {
+      args.push(Number(opts.from));
+      where.push(`created_at >= $${args.length}`);
+    }
+    const limit = Math.max(1, Math.min(2000, Number(opts.limit) || 2000));
     const { rows } = await this.query(
-      "SELECT * FROM orders WHERE cafe_id = $1 ORDER BY created_at DESC",
-      [cafeId]
+      `SELECT * FROM orders WHERE ${where.join(" AND ")} ORDER BY created_at DESC LIMIT ${limit}`,
+      args
     );
     return rows.map(normalizeOrder);
+  }
+
+  async getOrderByClientKey(cafeId, clientKey) {
+    if (!clientKey) return null;
+    const { rows } = await this.query("SELECT * FROM orders WHERE cafe_id = $1 AND client_key = $2", [
+      cafeId,
+      clientKey,
+    ]);
+    return normalizeOrder(rows[0] || null);
+  }
+
+  async setOrderStatus(id, cafeId, fields) {
+    await this.query(
+      `UPDATE orders SET status = $1, prev_status = $2, status_at = $3, cancel_reason = $4, cancelled_by = $5, updated_at = $6
+       WHERE id = $7 AND cafe_id = $8`,
+      [
+        fields.status,
+        fields.prev_status ?? "",
+        fields.status_at ?? 0,
+        fields.cancel_reason ?? "",
+        fields.cancelled_by ?? "",
+        fields.updated_at,
+        id,
+        cafeId,
+      ]
+    );
+    return this.getOrder(id, cafeId);
+  }
+
+  async bumpConfirmTries(id, cafeId) {
+    const { rows } = await this.query(
+      "UPDATE orders SET confirm_tries = COALESCE(confirm_tries, 0) + 1 WHERE id = $1 AND cafe_id = $2 RETURNING confirm_tries",
+      [id, cafeId]
+    );
+    return Number(rows[0]?.confirm_tries) || 0;
+  }
+
+  async getAuthFailure(key) {
+    const { rows } = await this.query("SELECT * FROM auth_failures WHERE key = $1", [key]);
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      key: r.key,
+      count: Number(r.count) || 0,
+      window_start: Number(r.window_start) || 0,
+      locked_until: Number(r.locked_until) || 0,
+    };
+  }
+
+  async putAuthFailure(row) {
+    await this.query(
+      `INSERT INTO auth_failures (key, count, window_start, locked_until) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (key) DO UPDATE SET count = EXCLUDED.count, window_start = EXCLUDED.window_start, locked_until = EXCLUDED.locked_until`,
+      [row.key, row.count, row.window_start, row.locked_until]
+    );
+  }
+
+  async clearAuthFailure(key) {
+    await this.query("DELETE FROM auth_failures WHERE key = $1", [key]);
   }
 
   async getOrder(id, cafeId) {
@@ -551,8 +639,8 @@ class PostgresStore {
 
   async createOrder(row) {
     await this.query(
-      `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      `INSERT INTO orders (id, cafe_id, table_no, guest_name, phone, notes, items, subtotal, tax, tax_name, total, status, estimated_wait, confirm_code, dining_option, created_at, updated_at, client_key, status_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
         row.id,
         row.cafe_id,
@@ -571,6 +659,8 @@ class PostgresStore {
         row.dining_option ?? "dine_in",
         row.created_at,
         row.updated_at,
+        row.client_key || null,
+        row.created_at,
       ]
     );
     const { rows } = await this.query("SELECT * FROM orders WHERE id = $1", [row.id]);

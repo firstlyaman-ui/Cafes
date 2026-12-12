@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const { getStore } = require("./store");
@@ -55,8 +56,12 @@ function orderPrefix(slug) {
   return String(slug).slice(0, 2).toUpperCase() || "CQ";
 }
 
+// No 0/O, 1/I/L: easy to read out at the counter.
+const CONFIRM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 function genConfirmCode() {
-  return String(1000 + Math.floor(Math.random() * 9000));
+  let out = "";
+  for (let i = 0; i < 6; i++) out += CONFIRM_ALPHABET[crypto.randomInt(CONFIRM_ALPHABET.length)];
+  return out;
 }
 
 
@@ -895,6 +900,17 @@ async function createApp() {
     wrap(async (req, res) => {
       const cafe = await store.getCafeBySlug(req.params.slug);
       if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
+
+      // A retry of an order that already reached us returns that order, never a second one.
+      const clientKey =
+        typeof req.body?.clientKey === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(req.body.clientKey)
+          ? req.body.clientKey
+          : null;
+      if (clientKey) {
+        const existing = await store.getOrderByClientKey(cafe.id, clientKey);
+        if (existing) return res.status(200).json(mapOrder(existing));
+      }
+
       const orderingOn =
         cafe.ordering_enabled === undefined || cafe.ordering_enabled === null
           ? true
@@ -947,10 +963,10 @@ async function createApp() {
         : priced.estimatedWait;
 
       const prefix = orderPrefix(cafe.slug);
-      let id = b.id;
-      if (!id) {
+      let id = null;
+      {
         for (let i = 0; i < 8; i++) {
-          const candidate = `${prefix}-${1000 + Math.floor(Math.random() * 9000)}`;
+          const candidate = `${prefix}-${crypto.randomInt(1000, 10000)}`;
           if (!(await store.orderIdExists(candidate))) {
             id = candidate;
             break;
@@ -966,8 +982,11 @@ async function createApp() {
       // Always mint confirm code server-side (ignore client-supplied to avoid collisions / guessing)
       const confirmCode = genConfirmCode();
 
-      const row = await store.createOrder({
+      let row;
+      try {
+        row = await store.createOrder({
         id,
+        client_key: clientKey,
         cafe_id: cafe.id,
         table_no: tableNo,
         guest_name: (b.guestName || b.guest_name || "Guest").trim() || "Guest",
@@ -985,6 +1004,14 @@ async function createApp() {
         created_at: now,
         updated_at: now,
       });
+      } catch (e) {
+        // Two copies of the same retry raced each other: hand back the one that won.
+        if (clientKey) {
+          const existing = await store.getOrderByClientKey(cafe.id, clientKey);
+          if (existing) return res.status(200).json(mapOrder(existing));
+        }
+        throw e;
+      }
       res.status(201).json(mapOrder(row));
     })
   );

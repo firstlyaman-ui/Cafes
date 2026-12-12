@@ -41,6 +41,23 @@ function errMsg(e: unknown, fallback = "Request failed"): string {
 const KEY = `cafeqr-${APP_ROLE}-v2`;
 const DEFAULT_SLUG = "velvet-bean";
 
+function newClientKey(): string {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = new Uint8Array(20);
+  const c: any = (globalThis as any).crypto;
+  if (c?.getRandomValues) c.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => abc[b % abc.length]).join("");
+}
+
+/** Worth trying again: no answer, a timeout, or the server briefly failing. */
+function isRetryable(e: unknown): boolean {
+  const err = e as { code?: string; status?: number } | null;
+  if (!err) return false;
+  if (err.code === "NETWORK" || err.code === "TIMEOUT") return true;
+  return typeof err.status === "number" && err.status >= 500;
+}
+
 interface Persist {
   cafe: CafeProfile;
   categories: MenuCategory[];
@@ -248,6 +265,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const apiOnlineRef = useRef(apiOnline);
+  /** True once this cafe's menu came from the server; only the offline demo may keep orders on the phone. */
+  const cafeFromApiRef = useRef(false);
+  /** One key per cart: a retry after a dropped connection can't make a second order. */
+  const pendingOrderRef = useRef<{ sig: string; key: string } | null>(null);
   apiOnlineRef.current = apiOnline;
   const ownerPinRef = useRef(ownerPin);
   ownerPinRef.current = ownerPin;
@@ -288,12 +309,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             data.items.map(mapApiItem),
             false,
           );
+          cafeFromApiRef.current = true;
           return;
         } catch (e) {
           console.warn("[cafeqred] loadCafe API failed", e);
         }
       }
       // offline / missing: velvet-bean local seed only
+      cafeFromApiRef.current = false;
       if (slug === DEFAULT_SLUG || slug === demoCafe.slug) {
         const d = localDefaults(DEFAULT_SLUG);
         applyCafePayload(DEFAULT_SLUG, d.cafe, d.categories, d.items, false);
@@ -839,37 +862,61 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         diningOption,
       };
 
-      if (apiOnlineRef.current) {
-        try {
-          const created = await api.placeOrderApi(s.cafeSlug, {
-            table: input.table,
-            guestName: localOrder.guestName,
-            phone: localOrder.phone,
-            notes: localOrder.notes,
-            items,
-            subtotal: localOrder.subtotal,
-            tax: localOrder.tax,
-            total: localOrder.total,
-            estimatedWait: localOrder.estimatedWait,
-            confirmCode,
-            diningOption,
-          });
-          const order = mapApiOrder(created);
-          setState({
-            ...s,
-            cart: [],
-            guest: {
-              ...s.guest,
-              name: input.guestName.trim() || s.guest.name,
-              phone: input.phone.trim() || s.guest.phone,
-            },
-            orders: [order, ...s.orders],
-          });
-          return order;
-        } catch (e) {
-          console.warn("[cafeqred] placeOrder API failed", e);
-          throw e;
+      // Only the offline demo (menu never reached the server) keeps an order on the phone.
+      // A real cafe's order must reach the server, or the guest is told it didn't.
+      const offlineDemo =
+        !cafeFromApiRef.current && (s.cafeSlug === DEFAULT_SLUG || s.cafeSlug === demoCafe.slug);
+
+      if (!offlineDemo) {
+        const sig = JSON.stringify([s.cafeSlug, input.table, diningOption, sellable.map((l) => [l.itemId, l.qty, selectionsKey(l.selections || [])])]);
+        if (!pendingOrderRef.current || pendingOrderRef.current.sig !== sig) {
+          pendingOrderRef.current = { sig, key: newClientKey() };
         }
+        const clientKey = pendingOrderRef.current.key;
+        const body = {
+          clientKey,
+          table: input.table,
+          guestName: localOrder.guestName,
+          phone: localOrder.phone,
+          notes: localOrder.notes,
+          items,
+          diningOption,
+        };
+        let created: any = null;
+        let lastErr: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            created = await api.placeOrderApi(s.cafeSlug, body);
+            break;
+          } catch (e) {
+            lastErr = e;
+            if (!isRetryable(e)) break;
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          }
+        }
+        if (!created) {
+          console.warn("[cafeqred] placeOrder failed", lastErr);
+          if (isRetryable(lastErr)) {
+            throw new Error(
+              "Your order hasn't reached the cafe yet. Check your connection and tap Place order again. It won't be sent twice.",
+            );
+          }
+          throw lastErr instanceof Error ? lastErr : new Error("Could not place order. Please try again.");
+        }
+        pendingOrderRef.current = null;
+        const order = mapApiOrder(created);
+        setApiOnline(true);
+        setState({
+          ...s,
+          cart: [],
+          guest: {
+            ...s.guest,
+            name: input.guestName.trim() || s.guest.name,
+            phone: input.phone.trim() || s.guest.phone,
+          },
+          orders: [order, ...s.orders.filter((o) => o.id !== order.id)],
+        });
+        return order;
       }
 
       setState({
