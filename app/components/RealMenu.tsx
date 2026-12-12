@@ -216,6 +216,13 @@ export function RealMenu({
   onLess: (i: MenuItem) => void;
 }) {
   const ref = useRef<ScrollView>(null);
+  // Each page gets the exact height of the space it sits in, so the page itself
+  // scrolls up and down while the row of pages swipes left and right.
+  const [stageH, setStageH] = useState(0);
+  const onStage = useCallback((e: LayoutChangeEvent) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    if (h > 0) setStageH((old) => (old === h ? old : h));
+  }, []);
   const n = pages.length;
   const cur = cafe.currency || "USD";
   const lastSent = useRef(page);
@@ -412,8 +419,9 @@ export function RealMenu({
     Platform.OS === "web" ? ({ scrollSnapType: "x mandatory", overscrollBehaviorX: "contain", scrollbarWidth: "none" } as any) : undefined;
   const webPage = Platform.OS === "web" ? ({ scrollSnapAlign: "start", scrollSnapStop: "always" } as any) : undefined;
 
-  if (!width) return <View style={{ flex: 1 }} />;
+  if (!width) return <View style={{ flex: 1 }} onLayout={onStage} />;
   return (
+    <View style={{ flex: 1 }} onLayout={onStage}>
     <ScrollView
       ref={ref}
       horizontal
@@ -423,10 +431,14 @@ export function RealMenu({
       onScroll={Platform.OS === "web" ? settle : undefined}
       scrollEventThrottle={100}
       style={[{ flex: 1 }, webSnap]}
+      contentContainerStyle={stageH ? { height: stageH } : undefined}
       contentOffset={{ x: page * width, y: 0 }}
     >
       {pages.map((p, i) => (
-        <View key={p.key} style={[{ width, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 6 }, webPage]}>
+        <View
+          key={p.key}
+          style={[{ width, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 6 }, stageH ? { height: stageH } : null, webPage]}
+        >
           <View style={styles.paper}>
             <View style={[styles.frame, { borderColor: MENU.edge }]} pointerEvents="none" />
             {Math.abs(i - page) <= 1 ? renderPage(p, i) : null}
@@ -434,6 +446,7 @@ export function RealMenu({
         </View>
       ))}
     </ScrollView>
+    </View>
   );
 }
 
