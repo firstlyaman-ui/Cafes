@@ -30,7 +30,7 @@ export default function CafeTableMenu() {
   const slug = String(params.slug || "velvet-bean");
   const table = padTable(String(params.table || "01"));
   const store = useStore();
-  const { cafe, cafeSlug, categories, items, cart, guest, ready, apiOnline, addToCart, setQty, loadCafe } = store;
+  const { cafe, cafeSlug, categories, items, cart, guest, ready, apiOnline, addToCart, setQty, loadCafe, refreshCafeIfChanged } = store;
   const [loadingCafe, setLoadingCafe] = useState(true);
   const [cat, setCat] = useState("all");
   const [diet, setDiet] = useState<DietaryFilter>("all");
@@ -54,13 +54,16 @@ export default function CafeTableMenu() {
     }, [slug, loadCafe]),
   );
 
+  // Check for menu changes once a minute while the page is on screen.
+  // The check is a tiny request; the full menu downloads only when it changed.
   useEffect(() => {
     if (!apiOnline) return;
     const id = setInterval(() => {
-      void loadCafe(slug);
-    }, 10_000);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refreshCafeIfChanged(slug);
+    }, 60_000);
     return () => clearInterval(id);
-  }, [slug, apiOnline, loadCafe]);
+  }, [slug, apiOnline, refreshCafeIfChanged]);
 
   useEffect(() => {
     trackPageview(`/c/${slug}/t/${table}`, `${cafe.name || "Menu"}`);

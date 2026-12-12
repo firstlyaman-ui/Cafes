@@ -12,7 +12,7 @@ import { colors, radius } from "@/lib/theme";
 
 export default function Confirmation() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
-  const { orders, cafe, ready, fetchGuestOrder, apiOnline } = useStore();
+  const { orders, cafe, ready, fetchGuestOrder, apiOnline, items } = useStore();
   const cur = cafe.currency || "USD";
   const [authErr, setAuthErr] = useState<string | null>(null);
   const order = orders.find((o) => o.id === id);
@@ -104,7 +104,7 @@ export default function Confirmation() {
           label="Share on WhatsApp"
           onPress={() => {
             void hapticMedium();
-            void shareReceipt(cafe, order);
+            void shareReceipt(cafe, order, items);
           }}
           variant="outline"
         />

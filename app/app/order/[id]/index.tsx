@@ -6,7 +6,7 @@ import { confirmOnce } from "@/lib/confirm";
 import { trackPageview } from "@/lib/google";
 
 import { Btn, Loading, Screen } from "@/components/ui";
-import { isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -17,7 +17,7 @@ const STEPS: OrderStatus[] = ["new", "preparing", "ready"];
 
 export default function OrderStatusScreen() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
-  const { orders, cafe, ready, fetchGuestOrder, apiOnline, cancelGuestOrder } = useStore();
+  const { orders, cafe, ready, fetchGuestOrder, apiOnline, cancelGuestOrder, items } = useStore();
   const cur = cafe.currency || "USD";
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
@@ -52,9 +52,11 @@ export default function OrderStatusScreen() {
       }
     };
     void tick(true);
+    // Every 5 s while the page is on screen; it stops once the order is ready.
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void tick(false);
-    }, 2000);
+    }, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -153,11 +155,11 @@ export default function OrderStatusScreen() {
             return (
               <>
                 <View style={styles.row}>
-                  <Text style={{ color: colors.muted }}>CGST (2.5%)</Text>
+                  <Text style={{ color: colors.muted }}>CGST ({gstHalfLabel(cafe.taxRate)})</Text>
                   <Text>{money(half, cur)}</Text>
                 </View>
                 <View style={styles.row}>
-                  <Text style={{ color: colors.muted }}>SGST (2.5%)</Text>
+                  <Text style={{ color: colors.muted }}>SGST ({gstHalfLabel(cafe.taxRate)})</Text>
                   <Text>{money(order.tax - half, cur)}</Text>
                 </View>
               </>
@@ -177,7 +179,7 @@ export default function OrderStatusScreen() {
       </View>
 
       <View style={{ gap: 10 }}>
-        {(order.status === "new" || order.status === "preparing") ? (
+        {order.status === "new" ? (
           <Btn
             label={cancelBusy ? "Cancelling…" : "Cancel order"}
             variant="outline"
@@ -201,7 +203,7 @@ export default function OrderStatusScreen() {
           label="Share on WhatsApp"
           onPress={() => {
             void hapticMedium();
-            void shareReceipt(cafe, order);
+            void shareReceipt(cafe, order, items);
           }}
           variant="gold"
         />

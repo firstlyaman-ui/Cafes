@@ -151,12 +151,18 @@ const placeOrderSchema = z.object({
   dining_option: z.string().optional(),
 });
 
-const patchOrderSchema = z.object({
-  status: z.enum(["new", "preparing", "ready", "paid", "cancelled"]),
-  confirm: z.string().optional(),
-  confirmCode: z.string().optional(),
-  confirm_code: z.string().optional(),
-});
+const patchOrderSchema = z
+  .object({
+    status: z.enum(["new", "preparing", "ready", "paid", "cancelled"]).optional(),
+    /** Staff only: put the order back to where it was, within a minute of the last change. */
+    undo: z.boolean().optional(),
+    /** Why it was cancelled (staff); kept on the order. */
+    reason: z.string().max(200).optional(),
+    confirm: z.string().optional(),
+    confirmCode: z.string().optional(),
+    confirm_code: z.string().optional(),
+  })
+  .refine((v) => v.undo === true || !!v.status, { message: "status or undo required", path: ["status"] });
 
 const pinBodySchema = z.object({
   pin: z.string().min(1),

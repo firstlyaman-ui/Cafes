@@ -52,6 +52,12 @@ export function isGstSplit(taxName?: string, taxRate?: number): boolean {
   return name === "GST" && Number.isFinite(rate) && Math.abs(rate - 0.05) < 0.0001;
 }
 
+/** Half a GST rate for the CGST and SGST lines, e.g. 0.05 -> "2.5%". */
+export function gstHalfLabel(taxRate?: number): string {
+  const pct = Math.round((Number(taxRate) || 0) * 5000) / 100;
+  return `${pct}%`;
+}
+
 /** Parse price / prep fields without NaN mid-edit. */
 export function parseMoneyInput(raw: string): number {
   const cleaned = String(raw ?? "").replace(/[^0-9.]/g, "");

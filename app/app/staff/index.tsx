@@ -15,7 +15,7 @@ import { buildReceiptText, diningLabel } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { hapticMedium, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { CafeProfile, Order, OrderStatus } from "@/lib/types";
+import type { CafeProfile, MenuItem, Order, OrderStatus } from "@/lib/types";
 
 const FILTERS: (OrderStatus | "all")[] = ["all", "new", "preparing", "ready", "paid", "cancelled"];
 const OPEN: OrderStatus[] = ["new", "preparing", "ready"];
@@ -67,14 +67,19 @@ function Ticket({
   now,
   onAdvance,
   onReject,
+  onUndo,
+  menu,
 }: {
   order: Order;
+  menu: MenuItem[];
   cafe: CafeProfile;
   currency: string;
   now: number;
   onAdvance: (id: string, s: OrderStatus) => void;
   onReject: (id: string) => void;
+  onUndo: (id: string) => void;
 }) {
+  const canUndo = !!order.canUndoUntil && order.canUndoUntil > now;
   const nxt = nextStatus(order.status);
   // Cash-first: only `new` still awaits cash; preparing/ready already approved.
   const due = order.status === "new";
@@ -104,6 +109,9 @@ function Ticket({
         </Text>
       ))}
       {order.notes ? <Text style={styles.notes}>Note: {order.notes}</Text> : null}
+      {order.status === "cancelled" && order.cancelReason ? (
+        <Text style={styles.notes}>{order.cancelReason}</Text>
+      ) : null}
       {order.status === "preparing" ? <PrepBar order={order} now={now} /> : null}
       <View style={styles.dueRow}>
         <Text style={styles.dueLbl}>{due ? "CASH DUE" : order.status === "cancelled" ? "CANCELLED" : "CASH TAKEN"}</Text>
@@ -128,9 +136,19 @@ function Ticket({
           label="Print receipt"
           variant="outline"
           onPress={() => {
-            if (!printReceiptText(`Receipt ${order.id}`, buildReceiptText(cafe, order))) {
+            if (!printReceiptText(`Receipt ${order.id}`, buildReceiptText(cafe, order, menu))) {
               window.alert("Allow pop-ups for this site to print receipts.");
             }
+          }}
+        />
+      ) : null}
+      {canUndo ? (
+        <Btn
+          label="Undo last change"
+          variant="outline"
+          onPress={() => {
+            void hapticMedium();
+            onUndo(order.id);
           }}
         />
       ) : null}
@@ -139,7 +157,11 @@ function Ticket({
           label="Cancel"
           variant="outline"
           onPress={() => {
-            confirmOnce("Cancel order", "Are you sure?", () => {
+            const msg =
+              order.status === "new"
+                ? "The guest hasn't paid yet."
+                : "Cash was already taken. Give the guest their money back.";
+            confirmOnce("Cancel order", msg, () => {
               void hapticMedium();
               onReject(order.id);
             });
@@ -161,21 +183,24 @@ export default function Staff() {
     cafeSlug,
     apiOnline,
     setOrderStatus,
+    undoOrderStatus,
     rejectOrder,
     loadCafe,
     refreshOrders,
     refreshCafeList,
     loginWithCredentials,
+    items,
   } = useStore();
   const [filter, setFilter] = useState<OrderStatus | "all">("all");
   const [picked, setPicked] = useState(String(params.slug || cafeSlug || "velvet-bean"));
   const [now, setNow] = useState(() => Date.now());
   const [soundOn, setSoundOn] = useState(true);
+  const [actionErr, setActionErr] = useState("");
   const seenNew = useRef<Set<string> | null>(null);
 
-  // Re-render prep timers every 15 s.
+  // Re-render prep timers and the undo window every 5 s.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 15000);
+    const id = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(id);
   }, []);
 
@@ -205,13 +230,23 @@ export default function Staff() {
     void loadCafe(slug);
   }, [params.slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The board asks only for orders that changed since its last check, every 4 s,
+  // and stops while the tab is hidden (it catches up the moment it's shown again).
   useEffect(() => {
     if (!staffOk || !apiOnline) return;
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     void refreshOrders();
     const id = setInterval(() => {
-      void refreshOrders();
-    }, 2000);
-    return () => clearInterval(id);
+      if (!hidden()) void refreshOrders();
+    }, 4000);
+    const onShow = () => {
+      if (!hidden()) void refreshOrders();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(id);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
+    };
   }, [staffOk, apiOnline, cafeSlug, refreshOrders]);
 
   const list = useMemo(() => {
@@ -353,6 +388,12 @@ export default function Staff() {
         ))}
       </View>
 
+      {actionErr ? (
+        <Text accessibilityRole="alert" style={[styles.notes, { marginBottom: 12 }]}>
+          {actionErr}
+        </Text>
+      ) : null}
+
       <View style={styles.board}>
         {(["new", "preparing", "ready", "paid", "cancelled"] as OrderStatus[])
           .filter((col) => (filter === "all" ? col !== "cancelled" && col !== "paid" : filter === col))
@@ -367,11 +408,26 @@ export default function Staff() {
                   <Ticket
                     key={o.id}
                     order={o}
+                    menu={items}
                     cafe={cafe}
                     currency={cur}
                     now={now}
-                    onAdvance={(id, s) => void setOrderStatus(id, s)}
-                    onReject={(id) => void rejectOrder(id)}
+                    onAdvance={(id, s) => {
+                      setActionErr("");
+                      void setOrderStatus(id, s).then((r) => {
+                        if (!r.ok) setActionErr(`${id}: ${r.error}`);
+                      });
+                    }}
+                    onReject={(id) => {
+                      setActionErr("");
+                      void rejectOrder(id);
+                    }}
+                    onUndo={(id) => {
+                      setActionErr("");
+                      void undoOrderStatus(id).then((r) => {
+                        if (!r.ok) setActionErr(`${id}: ${r.error}`);
+                      });
+                    }}
                   />
                 ))}
                 {!colOrders.length ? <Text style={styles.empty}>None</Text> : null}

@@ -69,6 +69,7 @@ export default function Owner() {
     loginWithCredentials,
     saveCafeCredentials,
     loadCafeCredentials,
+    mustChangePassword,
   } = store;
 
   const [picked, setPicked] = useState(String(params.slug || cafeSlug || "velvet-bean"));
@@ -354,6 +355,14 @@ export default function Owner() {
             <Btn label="Sign out" onPress={() => setOwnerOk(false)} variant="outline" />
           </ActionStrip>
         </View>
+
+        {mustChangePassword ? (
+          <View style={{ marginBottom: 12 }}>
+            <Banner kind="err">
+              You're still using the starting password. Set a new owner password under Login credentials below, so nobody else can get in.
+            </Banner>
+          </View>
+        ) : null}
 
         {flash ? (
           <View style={{ marginBottom: 12 }}>

@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { Btn, Loading, Screen } from "@/components/ui";
-import { isGstSplit, money, optionBlurb, tableLabel, taxLabel } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, optionBlurb, tableLabel, taxLabel } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -25,7 +25,7 @@ function formatStamp(ts: number) {
 
 export default function OrderInvoice() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
-  const { orders, cafe, ready, fetchGuestOrder, apiOnline } = useStore();
+  const { orders, cafe, ready, fetchGuestOrder, apiOnline, items } = useStore();
   const cur = cafe.currency || "USD";
   const [authErr, setAuthErr] = useState<string | null>(null);
   const order = orders.find((o) => o.id === id);
@@ -68,7 +68,7 @@ export default function OrderInvoice() {
 
   const onShare = async () => {
     void hapticMedium();
-    await shareReceipt(cafe, order);
+    await shareReceipt(cafe, order, items);
   };
 
   return (
@@ -89,11 +89,11 @@ export default function OrderInvoice() {
         <Row k="Table" v={tableLabel(order.table)} />
         <Row k="Type" v={diningLabel(order.diningOption)} />
         <Row k="Guest" v={order.guestName} />
-        {order.confirmCode ? <Row k="Staff code" v={order.confirmCode} /> : null}
         <Row k="When" v={formatStamp(order.createdAt)} />
         <View style={styles.rule} />
         {order.items.map((line, i) => {
-          const extra = optionBlurb(line.milk, line.extraShot, cafe);
+          const item = items.find((m) => m.id === line.itemId);
+          const extra = optionBlurb({ milk: line.milk, extraShot: line.extraShot, selections: line.selections, item }, undefined, cafe);
           return (
             <View key={`${line.itemId}-${i}`} style={styles.line}>
               <View style={{ flex: 1 }}>
@@ -115,8 +115,8 @@ export default function OrderInvoice() {
           if (isGstSplit(name, rate) && order.tax > 0) {
             return (
               <>
-                <Row k="CGST (2.5%)" v={money(half, cur)} />
-                <Row k="SGST (2.5%)" v={money(order.tax - half, cur)} />
+                <Row k={`CGST (${gstHalfLabel(cafe.taxRate)})`} v={money(half, cur)} />
+                <Row k={`SGST (${gstHalfLabel(cafe.taxRate)})`} v={money(order.tax - half, cur)} />
               </>
             );
           }

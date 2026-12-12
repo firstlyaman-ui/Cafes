@@ -126,6 +126,13 @@ export interface Order {
   payCash: boolean;
   confirmCode: string;
   diningOption: DiningOption;
+  /** When the status last changed (server time). */
+  statusAt?: number;
+  /** Staff can undo the last status change until this time. */
+  canUndoUntil?: number;
+  cancelReason?: string;
+  cancelledBy?: string;
+  updatedAt?: number;
 }
 
 /** @deprecated Prefer cafe.taxRate */

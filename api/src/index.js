@@ -17,7 +17,8 @@ const {
 } = require("./validate");
 const { safeEqualStr, validateNewPin, createRateLimiter } = require("./security");
 const { scanMenuImage } = require("./menuScan");
-const { hashPassword, verifyPassword, defaultCredsForSlug } = require("./auth");
+const { hashPassword, verifyPassword, defaultCredsForSlug, DEMO_PASS, DEMO_USERS } = require("./auth");
+const session = require("./session");
 const {
   defaultSurcharges,
   cafeAltMilkPrice,
@@ -55,6 +56,10 @@ function orderPrefix(slug) {
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
   return String(slug).slice(0, 2).toUpperCase() || "CQ";
 }
+
+const STATUS_ORDER = ["new", "preparing", "ready", "paid"];
+const UNDO_WINDOW_MS = 60 * 1000;
+const CONFIRM_MAX_TRIES = 10;
 
 // No 0/O, 1/I/L: easy to read out at the counter.
 const CONFIRM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -169,6 +174,11 @@ function mapOrder(row) {
     payCash: true,
     confirmCode: row.confirm_code || row.confirmCode || "",
     diningOption: dining === "takeaway" || dining === "take_away" ? "takeaway" : "dine_in",
+    statusAt: Number(row.status_at) || Number(row.updated_at ?? row.updatedAt) || 0,
+    canUndoUntil:
+      row.prev_status && Number(row.status_at) ? Number(row.status_at) + 60 * 1000 : 0,
+    cancelReason: row.cancel_reason || "",
+    cancelledBy: row.cancelled_by || "",
   };
 }
 
@@ -229,32 +239,93 @@ function resolveItemModifiersAndFlags(b, row, cafe) {
   return { modifiers, has_milk: hasMilk ? 1 : 0, has_extra_shot: hasExtraShot ? 1 : 0 };
 }
 
-async function requireOwner(store, req, res, slug) {
+function storedPinFor(cafe, role) {
+  return role === "owner" ? cafe.owner_pin : cafe.staff_pin;
+}
+
+/** Plain-text PINs left from older versions are hashed the first time they're used. */
+async function upgradePinIfPlain(store, cafe, role, pin) {
+  if (session.isHashedPin(storedPinFor(cafe, role))) return cafe;
+  try {
+    await store.updateCafeCredentials(cafe.id, role === "owner" ? { owner_pin: session.hashPin(pin) } : { staff_pin: session.hashPin(pin) });
+    return (await store.getCafeBySlug(cafe.slug)) || cafe;
+  } catch (_) {
+    return cafe;
+  }
+}
+
+/**
+ * Checks a sign-in for one role. A sign-in token (Authorization: Bearer) is preferred;
+ * the old PIN headers still work so apps already out there keep running, and count
+ * toward the wrong-PIN lockout. The owner's sign-in also opens staff screens.
+ * Returns { ok: true, role } or { ok: false, status, code, message }.
+ */
+async function checkRole(store, req, cafe, role) {
+  const token = session.bearerToken(req);
+  if (token) {
+    const t = session.readToken(token);
+    const roleOk = t && (t.role === role || (role === "staff" && t.role === "owner"));
+    if (roleOk && t.slug === cafe.slug && t.pv === session.pinVersion(storedPinFor(cafe, t.role))) {
+      return { ok: true, role: t.role };
+    }
+    return { ok: false, status: 401, code: "SESSION_EXPIRED", message: "Please sign in again" };
+  }
+  const pin = String(req.header(role === "owner" ? "X-Owner-Pin" : "X-Staff-Pin") || "");
+  if (!pin) {
+    return {
+      ok: false,
+      status: 401,
+      code: role === "owner" ? "INVALID_OWNER_PIN" : "INVALID_STAFF_PIN",
+      message: role === "owner" ? "Owner sign-in required" : "Staff sign-in required",
+    };
+  }
+  const keys = session.lockKeys(req, cafe.slug, role);
+  const wait = await session.lockedFor(store, keys);
+  if (wait > 0) return lockedResult(wait);
+  if (!session.verifyPin(pin, storedPinFor(cafe, role))) {
+    await session.recordFailure(store, keys);
+    return {
+      ok: false,
+      status: 401,
+      code: role === "owner" ? "INVALID_OWNER_PIN" : "INVALID_STAFF_PIN",
+      message: role === "owner" ? "Invalid owner PIN" : "Invalid staff PIN",
+    };
+  }
+  await session.clearFailures(store, keys);
+  await upgradePinIfPlain(store, cafe, role, pin);
+  return { ok: true, role };
+}
+
+function lockedResult(waitMs) {
+  const mins = Math.max(1, Math.ceil(waitMs / 60000));
+  return {
+    ok: false,
+    status: 429,
+    code: "PIN_LOCKED",
+    message: `Too many wrong tries. Try again in ${mins} minute${mins === 1 ? "" : "s"}.`,
+  };
+}
+
+async function requireRole(store, req, res, slug, role) {
   const cafe = await store.getCafeBySlug(slug);
   if (!cafe) {
     sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
     return null;
   }
-  const pin = req.header("X-Owner-Pin") || "";
-  if (!safeEqualStr(pin, cafe.owner_pin)) {
-    sendError(res, 401, "INVALID_OWNER_PIN", "Invalid owner PIN");
+  const r = await checkRole(store, req, cafe, role);
+  if (!r.ok) {
+    sendError(res, r.status, r.code, r.message);
     return null;
   }
   return cafe;
 }
 
-async function requireStaff(store, req, res, slug) {
-  const cafe = await store.getCafeBySlug(slug);
-  if (!cafe) {
-    sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
-    return null;
-  }
-  const pin = req.header("X-Staff-Pin") || "";
-  if (!safeEqualStr(pin, cafe.staff_pin)) {
-    sendError(res, 401, "INVALID_STAFF_PIN", "Invalid staff PIN");
-    return null;
-  }
-  return cafe;
+function requireOwner(store, req, res, slug) {
+  return requireRole(store, req, res, slug, "owner");
+}
+
+function requireStaff(store, req, res, slug) {
+  return requireRole(store, req, res, slug, "staff");
 }
 
 function requireAdmin(req, res) {
@@ -330,10 +401,28 @@ function wrap(fn) {
 
 let cachedApp = null;
 
+/** One-time upgrade: PINs saved in plain text by older versions are stored hashed. */
+async function hashPlainPins(store) {
+  try {
+    const list = await store.listCafes();
+    for (const c of list) {
+      const cafe = await store.getCafeBySlug(c.slug);
+      if (!cafe) continue;
+      const fields = {};
+      if (cafe.owner_pin && !session.isHashedPin(cafe.owner_pin)) fields.owner_pin = session.hashPin(cafe.owner_pin);
+      if (cafe.staff_pin && !session.isHashedPin(cafe.staff_pin)) fields.staff_pin = session.hashPin(cafe.staff_pin);
+      if (Object.keys(fields).length) await store.updateCafeCredentials(cafe.id, fields);
+    }
+  } catch (e) {
+    console.warn("[cafeqred] PIN upgrade skipped:", e?.message || e);
+  }
+}
+
 async function createApp() {
   if (cachedApp) return cachedApp;
   const store = await getStore();
   await seed();
+  await hashPlainPins(store);
 
   const app = express();
   const origins = parseCorsOrigins();
@@ -414,10 +503,13 @@ async function createApp() {
 
       const ownerPin = body.ownerPin || body.owner_pin;
       const staffPin = body.staffPin || body.staff_pin;
-      const ownerErr = validateNewPin(ownerPin, "ownerPin");
-      if (ownerErr) return sendError(res, 400, "WEAK_PIN", ownerErr);
-      const staffErr = validateNewPin(staffPin, "staffPin");
-      if (staffErr) return sendError(res, 400, "WEAK_PIN", staffErr);
+      const ownerErr = validateNewPin(ownerPin, "ownerPin") || session.weakPinReason(ownerPin);
+      if (ownerErr) return sendError(res, 400, "WEAK_PIN", `Owner ${ownerErr.replace(/^ownerPin |^PIN /, "PIN ")}`);
+      const staffErr = validateNewPin(staffPin, "staffPin") || session.weakPinReason(staffPin);
+      if (staffErr) return sendError(res, 400, "WEAK_PIN", `Staff ${staffErr.replace(/^staffPin |^PIN /, "PIN ")}`);
+      if (String(ownerPin) === String(staffPin)) {
+        return sendError(res, 400, "WEAK_PIN", "Owner and staff PINs must be different");
+      }
 
       const currency = body.currency || "USD";
       const sur = defaultSurcharges(currency);
@@ -453,8 +545,8 @@ async function createApp() {
         })(),
         alt_milk_price: Number.isFinite(altMilk) && altMilk >= 0 ? altMilk : sur.altMilk,
         extra_shot_price: Number.isFinite(extraShot) && extraShot >= 0 ? extraShot : sur.extraShot,
-        owner_pin: ownerPin,
-        staff_pin: staffPin,
+        owner_pin: session.hashPin(ownerPin),
+        staff_pin: session.hashPin(staffPin),
         ...(() => {
           const creds = defaultCredsForSlug(slug);
           const ou = String(body.ownerUser || body.owner_user || creds.owner_user).trim();
@@ -478,6 +570,14 @@ async function createApp() {
     wrap(async (req, res) => {
       const cafe = await store.getCafeBySlug(req.params.slug);
       if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
+      res.set("Cache-Control", "no-store");
+      // ?since=<updatedAt the app already has>: a tiny answer when nothing changed,
+      // so guest phones can check often without downloading the whole menu.
+      const since = Number(req.query.since) || 0;
+      const updatedAt = Number(cafe.updated_at) || 0;
+      if (since && updatedAt && updatedAt <= since) {
+        return res.json({ unchanged: true, updatedAt });
+      }
       const categories = (await store.listCategories(cafe.id)).map(mapCategory);
       const items = (await store.listItems(cafe.id, { activeOnly: true })).map(mapItem);
       res.set("Cache-Control", "no-store");
@@ -611,28 +711,38 @@ async function createApp() {
     })
   );
 
+  /** PIN sign-in for one role. A good PIN returns a sign-in token for this shift. */
+  async function verifyRolePin(req, res, role) {
+    const cafe = await store.getCafeBySlug(req.params.slug);
+    if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
+    const parsed = pinBodySchema.safeParse(req.body || {});
+    if (!parsed.success) return fromZod(res, parsed.error);
+    const keys = session.lockKeys(req, cafe.slug, role);
+    const wait = await session.lockedFor(store, keys);
+    if (wait > 0) {
+      const r = lockedResult(wait);
+      return sendError(res, r.status, r.code, r.message);
+    }
+    if (!session.verifyPin(parsed.data.pin, storedPinFor(cafe, role))) {
+      await session.recordFailure(store, keys);
+      return res.json({ ok: false });
+    }
+    await session.clearFailures(store, keys);
+    const fresh = await upgradePinIfPlain(store, cafe, role, parsed.data.pin);
+    const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role) });
+    res.json({ ok: true, role, token, expiresAt });
+  }
+
   app.post(
     "/cafes/:slug/verify-owner",
     (req, res, next) => rateLimitPin(req, res, next, { keyExtra: `owner:${req.params.slug}` }),
-    wrap(async (req, res) => {
-      const cafe = await store.getCafeBySlug(req.params.slug);
-      if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
-      const parsed = pinBodySchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      res.json({ ok: safeEqualStr(parsed.data.pin, cafe.owner_pin) });
-    })
+    wrap((req, res) => verifyRolePin(req, res, "owner"))
   );
 
   app.post(
     "/cafes/:slug/verify-staff",
     (req, res, next) => rateLimitPin(req, res, next, { keyExtra: `staff:${req.params.slug}` }),
-    wrap(async (req, res) => {
-      const cafe = await store.getCafeBySlug(req.params.slug);
-      if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
-      const parsed = pinBodySchema.safeParse(req.body || {});
-      if (!parsed.success) return fromZod(res, parsed.error);
-      res.json({ ok: safeEqualStr(parsed.data.pin, cafe.staff_pin) });
-    })
+    wrap((req, res) => verifyRolePin(req, res, "staff"))
   );
 
   /** Login by unique cafe userid + password + pin. Resolves cafe slug for the role. */
@@ -643,23 +753,35 @@ async function createApp() {
       const parsed = loginSchema.safeParse(req.body || {});
       if (!parsed.success) return fromZod(res, parsed.error);
       const { role, userId, password, pin } = parsed.data;
+      const userKey = String(userId).trim().toLowerCase().slice(0, 64);
+      const keys = [`login:${userKey}:${role}:ip:${session.clientIp(req)}`, `login:${userKey}:${role}:all`];
+      const wait = await session.lockedFor(store, keys);
+      if (wait > 0) {
+        const r = lockedResult(wait);
+        return sendError(res, r.status, r.code, r.message);
+      }
       const cafe = await store.getCafeByLoginUser(userId, role);
-      if (!cafe) return sendError(res, 401, "INVALID_LOGIN", "Unknown cafe user id");
-      const passOk =
-        role === "owner"
-          ? verifyPassword(password, cafe.owner_password)
-          : verifyPassword(password, cafe.staff_password);
-      const pinOk =
-        role === "owner"
-          ? safeEqualStr(pin, cafe.owner_pin)
-          : safeEqualStr(pin, cafe.staff_pin);
-      if (!passOk || !pinOk) return sendError(res, 401, "INVALID_LOGIN", "Invalid password or PIN");
+      const passOk = !!cafe && verifyPassword(password, role === "owner" ? cafe.owner_password : cafe.staff_password);
+      const pinOk = !!cafe && session.verifyPin(pin, storedPinFor(cafe, role));
+      if (!passOk || !pinOk) {
+        await session.recordFailure(store, keys);
+        // Same answer for an unknown user id, so ids can't be discovered by guessing.
+        return sendError(res, 401, "INVALID_LOGIN", "Wrong user id, password or PIN");
+      }
+      await session.clearFailures(store, keys);
+      const fresh = await upgradePinIfPlain(store, cafe, role, pin);
+      const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role) });
+      const isDemoCafe = Object.prototype.hasOwnProperty.call(DEMO_USERS, fresh.slug);
       res.json({
         ok: true,
         role,
-        slug: cafe.slug,
-        cafeName: cafe.name,
-        userId: role === "owner" ? cafe.owner_user : cafe.staff_user,
+        slug: fresh.slug,
+        cafeName: fresh.name,
+        userId: role === "owner" ? fresh.owner_user : fresh.staff_user,
+        token,
+        expiresAt,
+        // The owner is still on the starting password: the app asks them to change it.
+        mustChangePassword: role === "owner" && !isDemoCafe && password === DEMO_PASS,
       });
     })
   );
@@ -688,25 +810,45 @@ async function createApp() {
         const clash = await store.findCafeUsingUserId(staffUser, cafe.id);
         if (clash) return sendError(res, 409, "USER_TAKEN", "Staff user id already in use");
       }
-      if (ownerPin && String(ownerPin).length < 4) {
-        return sendError(res, 400, "WEAK_PIN", "ownerPin must be at least 4 digits");
+      if (ownerPin) {
+        const why = session.weakPinReason(ownerPin);
+        if (why) return sendError(res, 400, "WEAK_PIN", `Owner ${why.replace(/^PIN/, "PIN")}`);
       }
-      if (staffPin && String(staffPin).length < 4) {
-        return sendError(res, 400, "WEAK_PIN", "staffPin must be at least 4 digits");
+      if (staffPin) {
+        const why = session.weakPinReason(staffPin);
+        if (why) return sendError(res, 400, "WEAK_PIN", `Staff ${why.replace(/^PIN/, "PIN")}`);
+      }
+      const nextOwnerSame = ownerPin && (staffPin ? String(ownerPin) === String(staffPin) : session.verifyPin(ownerPin, cafe.staff_pin));
+      const nextStaffSame = staffPin && !ownerPin && session.verifyPin(staffPin, cafe.owner_pin);
+      if (nextOwnerSame || nextStaffSame) {
+        return sendError(res, 400, "WEAK_PIN", "Owner and staff PINs must be different");
+      }
+      if (ownerPassword !== undefined && String(ownerPassword).length < 8) {
+        return sendError(res, 400, "WEAK_PASSWORD", "Owner password must be at least 8 characters");
+      }
+      if (staffPassword !== undefined && String(staffPassword).length < 8) {
+        return sendError(res, 400, "WEAK_PASSWORD", "Staff password must be at least 8 characters");
       }
 
       const updated = await store.updateCafeCredentials(cafe.id, {
         owner_user: ownerUser || null,
         owner_password: ownerPassword ? hashPassword(ownerPassword) : null,
-        owner_pin: ownerPin || null,
+        owner_pin: ownerPin ? session.hashPin(ownerPin) : null,
         staff_user: staffUser || null,
         staff_password: staffPassword ? hashPassword(staffPassword) : null,
-        staff_pin: staffPin || null,
+        staff_pin: staffPin ? session.hashPin(staffPin) : null,
       });
+      // A new owner PIN ends old owner sessions, so hand the owner a fresh one.
+      let fresh = null;
+      if (ownerPin) {
+        const again = await store.getCafeBySlug(cafe.slug);
+        fresh = session.issueToken({ slug: again.slug, role: "owner", storedPin: storedPinFor(again, "owner") });
+      }
       res.json({
         ok: true,
         ownerUser: updated.owner_user,
         staffUser: updated.staff_user,
+        ...(fresh ? { token: fresh.token, expiresAt: fresh.expiresAt } : {}),
       });
     })
   );
@@ -889,7 +1031,14 @@ async function createApp() {
     wrap(async (req, res) => {
       const cafe = await requireStaff(store, req, res, req.params.slug);
       if (!cafe) return;
-      const rows = (await store.listOrders(cafe.id)).map(mapOrder);
+      // ?since=<ms>: only orders changed after then (the staff board polls with this).
+      // ?from=<ms>: only orders placed after then. ?limit=<n>: newest n.
+      const since = Number(req.query.since) || 0;
+      const from = Number(req.query.from) || 0;
+      const limit = Number(req.query.limit) || 0;
+      const serverTime = Date.now();
+      const rows = (await store.listOrders(cafe.id, { since, from, limit })).map(mapOrder);
+      res.set("X-Server-Time", String(serverTime));
       res.json(rows);
     })
   );
@@ -1016,6 +1165,18 @@ async function createApp() {
     })
   );
 
+  /**
+   * Guest confirm code check with a per-order try limit, so codes can't be guessed.
+   * Returns "ok", "none" (no code given), "bad" or "locked".
+   */
+  async function checkConfirm(row, cafeId, code) {
+    if (!code) return "none";
+    if ((Number(row.confirm_tries) || 0) >= CONFIRM_MAX_TRIES) return "locked";
+    if (safeEqualStr(code.toUpperCase(), String(row.confirm_code || "").toUpperCase())) return "ok";
+    const tries = await store.bumpConfirmTries(row.id, cafeId);
+    return tries >= CONFIRM_MAX_TRIES ? "locked" : "bad";
+  }
+
   app.patch(
     "/cafes/:slug/orders/:id",
     wrap(async (req, res) => {
@@ -1025,34 +1186,93 @@ async function createApp() {
       if (!row) return sendError(res, 404, "ORDER_NOT_FOUND", "Order not found");
       const parsed = patchOrderSchema.safeParse(req.body || {});
       if (!parsed.success) return fromZod(res, parsed.error);
-      const next = parsed.data.status;
-      const staffPin = req.header("X-Staff-Pin") || "";
-      const confirm = String(
-        parsed.data.confirm || parsed.data.confirmCode || parsed.data.confirm_code || req.query.confirm || ""
-      ).trim();
-      const okStaff = staffPin && safeEqualStr(staffPin, cafe.staff_pin);
-      const okConfirm = confirm && safeEqualStr(confirm, row.confirm_code || "");
-      const open = !["paid", "cancelled"].includes(String(row.status || ""));
+      const body = parsed.data;
+      const now = Date.now();
+      const current = String(row.status || "new");
 
-      if (next === "cancelled") {
-        if (okStaff && open) {
-          /* staff cancel/reject any open order */
-        } else if (okConfirm && (row.status === "new" || row.status === "preparing")) {
-          /* guest cancel with confirm code */
-        } else if (!okStaff && !okConfirm) {
-          return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide confirm code or X-Staff-Pin");
-        } else {
-          return sendError(res, 403, "CANCEL_NOT_ALLOWED", "Order cannot be cancelled in its current status");
+      const hasStaffCreds = !!(session.bearerToken(req) || req.header("X-Staff-Pin"));
+      let staff = null;
+      if (hasStaffCreds) {
+        staff = await checkRole(store, req, cafe, "staff");
+        if (!staff.ok && staff.code === "PIN_LOCKED") return sendError(res, staff.status, staff.code, staff.message);
+      }
+      const okStaff = !!(staff && staff.ok);
+
+      // Undo: staff only, back one step, within a minute.
+      if (body.undo) {
+        if (!okStaff) return sendError(res, 401, "INVALID_STAFF_PIN", "Staff sign-in required");
+        const prev = String(row.prev_status || "");
+        const statusAt = Number(row.status_at) || 0;
+        if (!prev || now - statusAt > UNDO_WINDOW_MS) {
+          return sendError(res, 409, "UNDO_EXPIRED", "Too late to undo. Ask the owner to fix it.");
         }
-      } else if (!okStaff) {
-        return sendError(res, 401, "INVALID_STAFF_PIN", "Invalid staff PIN");
+        const updated = await store.setOrderStatus(row.id, cafe.id, {
+          status: prev,
+          prev_status: "",
+          status_at: now,
+          cancel_reason: prev === "cancelled" ? row.cancel_reason : "",
+          cancelled_by: prev === "cancelled" ? row.cancelled_by : "",
+          updated_at: now,
+        });
+        return res.json(mapOrder(updated));
       }
 
-      const updated = await store.updateOrderStatus(row.id, cafe.id, next, Date.now());
+      const next = body.status;
+      if (next === current) return res.json(mapOrder(row));
+      if (current === "cancelled" || current === "paid") {
+        return sendError(res, 409, "ORDER_CLOSED", "This order is already closed");
+      }
+
+      if (next === "cancelled") {
+        let by = "";
+        if (okStaff) {
+          by = "staff";
+        } else {
+          const code = String(body.confirm || body.confirmCode || body.confirm_code || req.query.confirm || "").trim();
+          const c = await checkConfirm(row, cafe.id, code);
+          if (c === "locked") return sendError(res, 403, "CONFIRM_LOCKED", "Too many wrong codes. Please ask staff.");
+          if (c !== "ok") {
+            return sendError(res, 401, "ORDER_AUTH_REQUIRED", hasStaffCreds ? staff.message : "Provide confirm code or staff sign-in");
+          }
+          // A guest can only cancel before paying; after that, staff handle it (and any refund).
+          if (current !== "new") {
+            return sendError(res, 403, "CANCEL_NOT_ALLOWED", "Your order is already being made. Please ask staff.");
+          }
+          by = "guest";
+        }
+        const reason = String(body.reason || "").trim().slice(0, 200) || (by === "guest" ? "Cancelled by guest" : "Cancelled by staff");
+        const updated = await store.setOrderStatus(row.id, cafe.id, {
+          status: "cancelled",
+          prev_status: current,
+          status_at: now,
+          cancel_reason: reason,
+          cancelled_by: by,
+          updated_at: now,
+        });
+        return res.json(mapOrder(updated));
+      }
+
+      if (!okStaff) {
+        if (hasStaffCreds) return sendError(res, staff.status, staff.code, staff.message);
+        return sendError(res, 401, "INVALID_STAFF_PIN", "Staff sign-in required");
+      }
+      // Orders only move forward; a slip is fixed with undo.
+      if (STATUS_ORDER.indexOf(next) <= STATUS_ORDER.indexOf(current)) {
+        return sendError(res, 409, "STATUS_BACKWARD", "Orders only move forward. Use undo within a minute.");
+      }
+      const updated = await store.setOrderStatus(row.id, cafe.id, {
+        status: next,
+        prev_status: current,
+        status_at: now,
+        cancel_reason: "",
+        cancelled_by: "",
+        updated_at: now,
+      });
       res.json(mapOrder(updated));
     })
   );
 
+  /** Kept for older apps: an order is never erased, it's cancelled and kept on record. */
   app.delete(
     "/cafes/:slug/orders/:id",
     wrap(async (req, res) => {
@@ -1060,8 +1280,19 @@ async function createApp() {
       if (!cafe) return;
       const row = await store.getOrder(req.params.id, cafe.id);
       if (!row) return sendError(res, 404, "ORDER_NOT_FOUND", "Order not found");
-      await store.deleteOrder(row.id);
-      res.json({ ok: true });
+      const current = String(row.status || "new");
+      if (current !== "cancelled" && current !== "paid") {
+        const now = Date.now();
+        await store.setOrderStatus(row.id, cafe.id, {
+          status: "cancelled",
+          prev_status: current,
+          status_at: now,
+          cancel_reason: "Removed by staff",
+          cancelled_by: "staff",
+          updated_at: now,
+        });
+      }
+      res.json({ ok: true, kept: true });
     })
   );
 
@@ -1073,13 +1304,14 @@ async function createApp() {
       const row = await store.getOrder(req.params.id, cafe.id);
       if (!row) return sendError(res, 404, "ORDER_NOT_FOUND", "Order not found");
 
-      const confirm = String(req.query.confirm || "").trim();
-      const staffPin = req.header("X-Staff-Pin") || "";
-      const okConfirm = confirm && safeEqualStr(confirm, row.confirm_code || "");
-      const okStaff = staffPin && safeEqualStr(staffPin, cafe.staff_pin);
-      if (!okConfirm && !okStaff) {
-        return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide ?confirm= code or X-Staff-Pin");
+      if (session.bearerToken(req) || req.header("X-Staff-Pin")) {
+        const staff = await checkRole(store, req, cafe, "staff");
+        if (staff.ok) return res.json(mapOrder(row));
+        return sendError(res, staff.status, staff.code, staff.message);
       }
+      const c = await checkConfirm(row, cafe.id, String(req.query.confirm || "").trim());
+      if (c === "locked") return sendError(res, 403, "CONFIRM_LOCKED", "Too many wrong codes. Please ask staff.");
+      if (c !== "ok") return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide ?confirm= code or staff sign-in");
       res.json(mapOrder(row));
     })
   );

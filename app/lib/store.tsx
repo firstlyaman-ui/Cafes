@@ -202,7 +202,25 @@ function mapApiOrder(o: any): Order {
     confirmCode: o.confirmCode || "",
     diningOption: o.diningOption === "takeaway" ? "takeaway" : "dine_in",
     taxName: o.taxName || "",
+    statusAt: Number(o.statusAt) || undefined,
+    canUndoUntil: Number(o.canUndoUntil) || undefined,
+    cancelReason: o.cancelReason || "",
+    cancelledBy: o.cancelledBy || "",
+    updatedAt: Number(o.updatedAt) || undefined,
   };
+}
+
+/** How far back the staff board looks on first load: covers a late shift and orders left open overnight. */
+const ORDERS_LOOKBACK_MS = 36 * 60 * 60 * 1000;
+
+/** Merge changed orders into the list, newest first, dropping closed orders older than the lookback. */
+function mergeOrders(prev: Order[], changed: Order[]): Order[] {
+  const byId = new Map(prev.map((o) => [o.id, o]));
+  for (const o of changed) byId.set(o.id, o);
+  const cutoff = Date.now() - ORDERS_LOOKBACK_MS;
+  return Array.from(byId.values())
+    .filter((o) => !(o.status === "paid" || o.status === "cancelled") || (o.createdAt || 0) >= cutoff)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 interface Store extends Persist {
@@ -218,6 +236,8 @@ interface Store extends Persist {
   setOwnerPin: (p: string) => void;
   setStaffPin: (p: string) => void;
   loadCafe: (slug: string) => Promise<void>;
+  /** Cheap check for menu changes; downloads the menu only when it changed. */
+  refreshCafeIfChanged: (slug: string) => Promise<void>;
   refreshOrders: () => Promise<void>;
   refreshCafeList: () => Promise<void>;
   saveCafe: (p: Partial<CafeProfile>) => Promise<StoreResult>;
@@ -240,9 +260,14 @@ interface Store extends Persist {
     notes: string;
     diningOption?: DiningOption;
   }) => Promise<Order | null>;
-  setOrderStatus: (id: string, status: OrderStatus) => Promise<void>;
+  setOrderStatus: (id: string, status: OrderStatus) => Promise<{ ok: true } | { ok: false; error: string }>;
+  undoOrderStatus: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Why the last PIN check failed (locked out, offline); empty when it was just a wrong PIN. */
+  authError: string;
+  mustChangePassword: boolean;
+  setMustChangePassword: (v: boolean) => void;
   fetchGuestOrder: (id: string, confirm?: string) => Promise<{ ok: true; order: Order } | { ok: false; error: string; status?: number }>;
-  rejectOrder: (id: string) => Promise<void>;
+  rejectOrder: (id: string, reason?: string) => Promise<void>;
   cancelGuestOrder: (id: string, confirm?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   verifyOwnerPin: (pin: string) => Promise<boolean>;
   verifyStaffPin: (pin: string) => Promise<boolean>;
@@ -262,6 +287,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [staffOk, setStaffOk] = useState(false);
   const [ownerPin, setOwnerPin] = useState(OWNER_PIN);
   const [staffPin, setStaffPin] = useState(STAFF_PIN);
+  /** The owner signed in with the starting password; the owner screen asks them to change it. */
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const apiOnlineRef = useRef(apiOnline);
@@ -356,6 +383,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [applyCafePayload],
   );
 
+  const refreshCafeIfChanged = useCallback(
+    async (slug: string) => {
+      const cur = stateRef.current.cafe;
+      const since = cur?.slug === slug && cafeFromApiRef.current ? cur.updatedAt || 0 : 0;
+      if (!since) {
+        await loadCafe(slug);
+        return;
+      }
+      try {
+        const data = await api.getCafeIfChanged(slug, since);
+        if ("unchanged" in data && data.unchanged) return;
+        const full = data as Exclude<typeof data, { unchanged: true }>;
+        applyCafePayload(slug, mapApiCafe(full.cafe), full.categories, full.items.map(mapApiItem), false);
+      } catch (e) {
+        console.warn("[cafeqred] menu check failed", e);
+      }
+    },
+    [loadCafe, applyCafePayload],
+  );
+
   /** Owner/staff builds: after auth, only the session cafe — never a multi-cafe picker list. */
   const scopeListToSession = useCallback((list: api.ApiCafeListItem[], slug?: string) => {
     if (APP_ROLE === "customer") return list;
@@ -401,14 +448,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [scopeListToSession]);
 
+  /** Where the staff board's last order check reached, so the next one asks only for changes. */
+  const ordersCursorRef = useRef<{ key: string; since: number } | null>(null);
+
   const refreshOrders = useCallback(async () => {
     const s = stateRef.current;
     if (!apiOnlineRef.current) return;
+    const key = `${s.cafeSlug}|${staffPinRef.current}`;
+    const cur = ordersCursorRef.current && ordersCursorRef.current.key === key ? ordersCursorRef.current : null;
     try {
-      const rows = await api.listOrders(s.cafeSlug, staffPinRef.current);
-      setState((prev) => ({ ...prev, orders: rows.map(mapApiOrder) }));
-    } catch (e) {
+      const rows = (
+        await api.listOrders(
+          s.cafeSlug,
+          staffPinRef.current,
+          cur ? { since: cur.since } : { from: Date.now() - ORDERS_LOOKBACK_MS },
+        )
+      ).map(mapApiOrder);
+      const newest = rows.reduce((m, o) => Math.max(m, o.updatedAt || 0), cur?.since || 0);
+      // A little overlap so a change saved in the same instant isn't missed; repeats merge by id.
+      ordersCursorRef.current = { key, since: Math.max(0, newest - 2000) };
+      setState((prev) => ({ ...prev, orders: cur ? mergeOrders(prev.orders, rows) : mergeOrders([], rows) }));
+    } catch (e: any) {
       console.warn("[cafeqred] refreshOrders failed", e);
+      if (e?.code === "SESSION_EXPIRED") {
+        setStaffOk(false);
+        staffOkRef.current = false;
+      }
     }
   }, []);
 
@@ -938,11 +1003,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const prevStatus = stateRef.current.orders.find((o) => o.id === id)?.status;
     patch((s) => ({
       ...s,
-      orders: s.orders.map((o) => (o.id === id ? { ...o, status } : o)),
+      orders: s.orders.map((o) =>
+        o.id === id ? { ...o, status, canUndoUntil: Date.now() + 60_000 } : o,
+      ),
     }));
     if (apiOnlineRef.current) {
       try {
-        await api.patchOrder(stateRef.current.cafeSlug, id, status, staffPinRef.current);
+        const updated = mapApiOrder(
+          await api.patchOrder(stateRef.current.cafeSlug, id, status, staffPinRef.current),
+        );
+        patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
       } catch (e) {
         console.warn(e);
         if (prevStatus) {
@@ -951,7 +1021,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             orders: s.orders.map((o) => (o.id === id ? { ...o, status: prevStatus } : o)),
           }));
         }
+        return { ok: false as const, error: errMsg(e, "Could not update the order") };
       }
+    }
+    return { ok: true as const };
+  }, [patch]);
+
+  /** Put an order back one step (within a minute of the last change). */
+  const undoOrderStatus = useCallback(async (id: string) => {
+    if (!apiOnlineRef.current) return { ok: false as const, error: "Can't undo while offline" };
+    try {
+      const updated = mapApiOrder(
+        await api.undoOrderStatus(stateRef.current.cafeSlug, id, staffPinRef.current),
+      );
+      patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
+      return { ok: true as const };
+    } catch (e) {
+      return { ok: false as const, error: errMsg(e, "Could not undo") };
     }
   }, [patch]);
 
@@ -972,7 +1058,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const rejectOrder = useCallback(async (id: string) => {
+  const rejectOrder = useCallback(async (id: string, reason?: string) => {
     const prev = stateRef.current.orders.find((o) => o.id === id);
     patch((s) => ({
       ...s,
@@ -980,7 +1066,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
     if (apiOnlineRef.current) {
       try {
-        await api.cancelOrderApi(stateRef.current.cafeSlug, id, { staffPin: staffPinRef.current });
+        const updated = mapApiOrder(
+          await api.cancelOrderApi(stateRef.current.cafeSlug, id, { staffPin: staffPinRef.current, reason }),
+        );
+        patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
       } catch (e) {
         console.warn(e);
         if (prev) {
@@ -996,8 +1085,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const cancelGuestOrder = useCallback(async (id: string, confirm?: string) => {
     const prev = stateRef.current.orders.find((o) => o.id === id);
     const code = confirm || prev?.confirmCode || "";
-    if (prev && prev.status !== "new" && prev.status !== "preparing") {
-      return { ok: false as const, error: "Only new or preparing orders can be cancelled" };
+    if (prev && prev.status !== "new") {
+      return { ok: false as const, error: "Your order is already being made. Please ask staff." };
     }
     patch((s) => ({
       ...s,
@@ -1020,30 +1109,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return { ok: true as const };
   }, [patch]);
 
+  const [authError, setAuthError] = useState("");
+
+  /** Only the offline demo (menu never reached the server) may use the built-in demo PIN. */
+  const offlineDemoNow = () =>
+    !cafeFromApiRef.current &&
+    (stateRef.current.cafeSlug === DEFAULT_SLUG || stateRef.current.cafeSlug === demoCafe.slug);
+
   const verifyOwnerPin = useCallback(async (pin: string) => {
-    if (apiOnlineRef.current) {
-      try {
-        const r = await api.verifyOwner(stateRef.current.cafeSlug, pin);
-        if (r.ok) setOwnerPin(pin);
-        return r.ok;
-      } catch {
-        return pin === OWNER_PIN;
+    setAuthError("");
+    if (offlineDemoNow()) return pin === OWNER_PIN;
+    try {
+      const r = await api.verifyOwner(stateRef.current.cafeSlug, pin);
+      if (r.ok) {
+        const cred = r.token || pin;
+        setOwnerPin(cred);
+        // One sign-in: the owner can open the staff board too.
+        setStaffPin(cred);
+        ordersCursorRef.current = null;
       }
+      return r.ok;
+    } catch (e) {
+      setAuthError(errMsg(e, "Could not check the PIN. Check your connection."));
+      return false;
     }
-    return pin === OWNER_PIN;
   }, []);
 
   const verifyStaffPin = useCallback(async (pin: string) => {
-    if (apiOnlineRef.current) {
-      try {
-        const r = await api.verifyStaff(stateRef.current.cafeSlug, pin);
-        if (r.ok) setStaffPin(pin);
-        return r.ok;
-      } catch {
-        return pin === STAFF_PIN;
+    setAuthError("");
+    if (offlineDemoNow()) return pin === STAFF_PIN;
+    try {
+      const r = await api.verifyStaff(stateRef.current.cafeSlug, pin);
+      if (r.ok) {
+        setStaffPin(r.token || pin);
+        ordersCursorRef.current = null;
       }
+      return r.ok;
+    } catch (e) {
+      setAuthError(errMsg(e, "Could not check the PIN. Check your connection."));
+      return false;
     }
-    return pin === STAFF_PIN;
   }, []);
 
   const loginWithCredentials = useCallback(
@@ -1088,12 +1193,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const r = await api.loginCafe(input);
         if (!r.ok) return { ok: false as const, error: "Invalid login" };
         await loadCafe(r.slug);
+        const cred = r.token || input.pin;
+        ordersCursorRef.current = null;
         if (input.role === "owner") {
-          setOwnerPin(input.pin);
+          setOwnerPin(cred);
           setOwnerOk(true);
           ownerOkRef.current = true;
+          // One sign-in: the owner can open the staff board too.
+          setStaffPin(cred);
+          setStaffOk(true);
+          staffOkRef.current = true;
+          setMustChangePassword(!!r.mustChangePassword);
         } else {
-          setStaffPin(input.pin);
+          setStaffPin(cred);
           setStaffOk(true);
           staffOkRef.current = true;
         }
@@ -1121,12 +1233,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (body: Record<string, unknown>) => {
       try {
         const r = await api.saveCredentials(stateRef.current.cafeSlug, body, ownerPinRef.current);
+        if (r.token) {
+          setOwnerPin(r.token);
+          setStaffPin(r.token);
+        }
+        if (body.ownerPassword || body.owner_password) setMustChangePassword(false);
         return { ok: true as const, ownerUser: r.ownerUser, staffUser: r.staffUser };
       } catch (e: any) {
         return { ok: false as const, error: errMsg(e, "Could not save credentials") };
       }
     },
-    [],
+    [setOwnerPin, setStaffPin],
   );
 
   const loadCafeCredentials = useCallback(async () => {
@@ -1152,6 +1269,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setOwnerPin,
       setStaffPin,
       loadCafe,
+      refreshCafeIfChanged,
       refreshOrders,
       refreshCafeList,
       saveCafe,
@@ -1172,6 +1290,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       fetchGuestOrder,
       rejectOrder,
       cancelGuestOrder,
+      undoOrderStatus,
+      authError,
+      mustChangePassword,
+      setMustChangePassword,
       verifyOwnerPin,
       verifyStaffPin,
       loginWithCredentials,
@@ -1188,6 +1310,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ownerPin,
       staffPin,
       loadCafe,
+      refreshCafeIfChanged,
       refreshOrders,
       refreshCafeList,
       saveCafe,
@@ -1208,6 +1331,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       fetchGuestOrder,
       rejectOrder,
       cancelGuestOrder,
+      undoOrderStatus,
+      authError,
+      mustChangePassword,
+      setMustChangePassword,
       verifyOwnerPin,
       verifyStaffPin,
       loginWithCredentials,

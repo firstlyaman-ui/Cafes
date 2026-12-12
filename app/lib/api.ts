@@ -97,6 +97,12 @@ function extractError(data: any, status: number): { message: string; code: strin
 
 const DEFAULT_TIMEOUT_MS = 12000;
 
+export function isSessionToken(v: string | undefined | null): boolean {
+  return typeof v === "string" && v.startsWith("v1.");
+}
+
+export type SignInResult = { ok: boolean; role?: string; token?: string; expiresAt?: number };
+
 async function req<T>(
   path: string,
   opts: RequestInit & {
@@ -111,8 +117,14 @@ async function req<T>(
     ...(opts.body ? { "Content-Type": "application/json" } : {}),
     ...(opts.headers as Record<string, string>),
   };
-  if (opts.ownerPin) headers["X-Owner-Pin"] = opts.ownerPin;
-  if (opts.staffPin) headers["X-Staff-Pin"] = opts.staffPin;
+  // After sign-in the app holds a token, not the PIN; tokens go in the Authorization header.
+  const cred = opts.ownerPin || opts.staffPin;
+  if (cred && isSessionToken(cred)) {
+    headers.Authorization = `Bearer ${cred}`;
+  } else {
+    if (opts.ownerPin) headers["X-Owner-Pin"] = opts.ownerPin;
+    if (opts.staffPin) headers["X-Staff-Pin"] = opts.staffPin;
+  }
   if (opts.adminToken) headers["X-Admin-Token"] = opts.adminToken;
   const { ownerPin: _o, staffPin: _s, adminToken: _a, timeoutMs, ...rest } = opts;
 
@@ -185,6 +197,14 @@ export function getCafe(slug: string) {
   }>(`/cafes/${encodeURIComponent(slug)}`);
 }
 
+/** Cheap check: the server answers { unchanged: true } when the menu is the same as `since`. */
+export function getCafeIfChanged(slug: string, since: number) {
+  return req<
+    | { unchanged: true; updatedAt: number }
+    | { unchanged?: false; cafe: ApiCafe; categories: { id: string; name: string; sort: number }[]; items: ApiItem[] }
+  >(`/cafes/${encodeURIComponent(slug)}?since=${encodeURIComponent(String(since || 0))}`, { timeoutMs: 8000 });
+}
+
 export function createCafe(body: Record<string, unknown>, adminToken?: string) {
   return req("/cafes", { method: "POST", body: JSON.stringify(body), adminToken });
 }
@@ -198,21 +218,30 @@ export function patchCafe(slug: string, body: Record<string, unknown>, ownerPin:
 }
 
 export function verifyOwner(slug: string, pin: string) {
-  return req<{ ok: boolean }>(`/cafes/${encodeURIComponent(slug)}/verify-owner`, {
+  return req<SignInResult>(`/cafes/${encodeURIComponent(slug)}/verify-owner`, {
     method: "POST",
     body: JSON.stringify({ pin }),
   });
 }
 
 export function verifyStaff(slug: string, pin: string) {
-  return req<{ ok: boolean }>(`/cafes/${encodeURIComponent(slug)}/verify-staff`, {
+  return req<SignInResult>(`/cafes/${encodeURIComponent(slug)}/verify-staff`, {
     method: "POST",
     body: JSON.stringify({ pin }),
   });
 }
 
 export function loginCafe(body: { role: "owner" | "staff"; userId: string; password: string; pin: string }) {
-  return req<{ ok: boolean; role: string; slug: string; cafeName: string; userId: string }>("/auth/login", {
+  return req<{
+    ok: boolean;
+    role: string;
+    slug: string;
+    cafeName: string;
+    userId: string;
+    token?: string;
+    expiresAt?: number;
+    mustChangePassword?: boolean;
+  }>("/auth/login", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -225,7 +254,7 @@ export function getCredentials(slug: string, ownerPin: string) {
 }
 
 export function saveCredentials(slug: string, body: Record<string, unknown>, ownerPin: string) {
-  return req<{ ok: boolean; ownerUser: string; staffUser: string }>(
+  return req<{ ok: boolean; ownerUser: string; staffUser: string; token?: string; expiresAt?: number }>(
     `/cafes/${encodeURIComponent(slug)}/credentials`,
     {
       method: "POST",
@@ -310,8 +339,21 @@ export function restoreDemoCafe(slug: string, ownerPin: string) {
   });
 }
 
-export function listOrders(slug: string, staffPin: string) {
-  return req<any[]>(`/cafes/${encodeURIComponent(slug)}/orders`, { staffPin });
+export function listOrders(slug: string, staffPin: string, opts: { since?: number; from?: number } = {}) {
+  const q = new URLSearchParams();
+  if (opts.since) q.set("since", String(opts.since));
+  if (opts.from) q.set("from", String(opts.from));
+  const qs = q.toString();
+  return req<any[]>(`/cafes/${encodeURIComponent(slug)}/orders${qs ? `?${qs}` : ""}`, { staffPin });
+}
+
+/** Put an order back to its previous status (staff, within a minute). */
+export function undoOrderStatus(slug: string, id: string, staffPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/orders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ undo: true }),
+    staffPin,
+  });
 }
 
 export function placeOrderApi(slug: string, body: Record<string, unknown>) {
@@ -333,11 +375,11 @@ export function patchOrder(slug: string, id: string, status: string, staffPin: s
 export function cancelOrderApi(
   slug: string,
   id: string,
-  opts: { confirm?: string; staffPin?: string } = {},
+  opts: { confirm?: string; staffPin?: string; reason?: string } = {},
 ) {
   return req<any>(`/cafes/${encodeURIComponent(slug)}/orders/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ status: "cancelled", confirm: opts.confirm || undefined }),
+    body: JSON.stringify({ status: "cancelled", confirm: opts.confirm || undefined, reason: opts.reason || undefined }),
     staffPin: opts.staffPin,
   });
 }
