@@ -647,12 +647,12 @@ export default function Owner() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.h2}>Guest pitch controls</Text>
+          <Text style={styles.h2}>What guests see</Text>
           <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>
-            Rotating ticker under the cafe name, guest status visibility, and last call.
+            A short notice under the cafe name, whether guests see their order status, and last call.
           </Text>
           <Field
-            label="Ticker messages (one per line)"
+            label="Notice for guests (the first line shows)"
             value={headerLines}
             onChangeText={setHeaderLines}
             multiline

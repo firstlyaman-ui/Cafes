@@ -17,10 +17,11 @@ import { CallButtons, LangToggle, VegDot } from "@/components/GuestTools";
 import { OptionsSheet, type EditLine } from "@/components/OptionsSheet";
 import { categoryName, itemDescription, itemName, t, vegKind } from "@/lib/i18n";
 import { Stepper } from "@/components/ui";
-import { cartTotals, lineUnitPrice, money, optionBlurb, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { cartTotals, money, tableLabel } from "@/lib/format";
 import { hapticLight } from "@/lib/haptics";
 import { itemHasOptions } from "@/lib/modifiers";
 import { comboLine } from "@/lib/combo";
+import { BagLines } from "@/components/BagLines";
 import { useStore } from "@/lib/store";
 import { colors, fonts } from "@/lib/theme";
 import type { CartLine, MenuItem } from "@/lib/types";
@@ -298,55 +299,9 @@ export function MenuBook({
             </Pressable>
           </View>
         ) : null}
-        {cart.map((line) => {
-          const item = items.find((i) => i.id === line.itemId);
-          if (!item) return null;
-          const opts = { milk: line.milk, extraShot: line.extraShot, selections: line.selections };
-          const unit = lineUnitPrice(item, opts, undefined, cafe);
-          const blurb = optionBlurb({ ...opts, item }, undefined, cafe);
-          return (
-            <View key={line.lineId} style={styles.orderLine}>
-              <View style={styles.itemTop}>
-                <Text style={styles.itemName} numberOfLines={1}>
-                  {itemName(item, lang)}
-                </Text>
-                <View style={styles.leader} />
-                <Text style={styles.itemPrice}>{money(unit * line.qty, cur)}</Text>
-              </View>
-              {blurb ? <Text style={styles.itemDesc}>{blurb}</Text> : null}
-              <View style={styles.orderActs}>
-                <Stepper qty={line.qty} onDec={() => setQty(line.lineId, line.qty - 1)} onInc={() => setQty(line.lineId, line.qty + 1)} />
-                <Text style={styles.each}>{money(unit, cur)} each</Text>
-                <View style={{ flex: 1 }} />
-                {itemHasOptions(item) ? (
-                  <Pressable onPress={() => setEditing({ line, item })} style={styles.textBtn} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
-                    <Text style={styles.textBtnTxt}>Edit</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable onPress={() => removeLine(line.lineId)} style={styles.textBtn} accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`}>
-                  <Text style={[styles.textBtnTxt, { color: colors.danger }]}>Remove</Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })}
+        <BagLines onEdit={(line, item) => setEditing({ line, item })} />
         {cart.length ? (
           <View style={styles.sum}>
-            <View style={styles.sumRow}>
-              <Text style={styles.sumLbl}>Subtotal</Text>
-              <Text style={styles.sumVal}>{money(totals.subtotal, cur)}</Text>
-            </View>
-            {totals.tax > 0 ? (
-              <View style={styles.sumRow}>
-                <Text style={styles.sumLbl}>{taxLabel(totals.taxName, totals.taxRate)}</Text>
-                <Text style={styles.sumVal}>{money(totals.tax, cur)}</Text>
-              </View>
-            ) : null}
-            <View style={styles.sumRow}>
-              <Text style={styles.total}>Total</Text>
-              <Text style={styles.total}>{money(totals.total, cur)}</Text>
-            </View>
-            <Text style={styles.each}>Ready in about {waitCopy(totals.wait)}</Text>
             <Pressable
               onPress={() => {
                 if (!canOrder) return;
@@ -519,18 +474,10 @@ const styles = StyleSheet.create({
   addBtn: { minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1.5, borderColor: colors.ink, alignItems: "center", justifyContent: "center", backgroundColor: colors.white },
   addTxt: { fontSize: 15, fontWeight: "700", color: colors.ink },
   folio: { fontFamily: SERIF, fontSize: 13, color: colors.muted, textAlign: "center", marginTop: 8 },
-  orderLine: { paddingVertical: 12, borderBottomWidth: 1, borderColor: colors.line },
-  orderActs: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10, flexWrap: "wrap" },
   each: { fontSize: 13, color: colors.muted },
-  textBtn: { minHeight: 40, paddingHorizontal: 8, justifyContent: "center" },
-  textBtnTxt: { fontSize: 15, fontWeight: "700", color: colors.ink, textDecorationLine: "underline" },
   emptyTitle: { fontFamily: SERIF, fontSize: 20, fontWeight: "700", color: colors.ink, textAlign: "center" },
   emptyBody: { fontSize: 15, color: colors.muted, textAlign: "center", marginTop: 8 },
   sum: { marginTop: 14, gap: 8 },
-  sumRow: { flexDirection: "row", justifyContent: "space-between" },
-  sumLbl: { fontSize: 15, color: colors.muted },
-  sumVal: { fontSize: 15, color: colors.ink, fontWeight: "600" },
-  total: { fontFamily: SERIF, fontSize: 20, fontWeight: "700", color: colors.ink },
   placeBtn: { marginTop: 10, minHeight: 52, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   placeTxt: { fontSize: 17, fontWeight: "800", color: colors.ink },
   bottom: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, paddingBottom: 8, gap: 8 },

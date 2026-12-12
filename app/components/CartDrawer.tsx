@@ -2,8 +2,8 @@ import { router } from "expo-router";
 import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { Stepper } from "@/components/ui";
-import { cartTotals, lineUnitPrice, money, optionBlurb, taxLabel, waitCopy } from "@/lib/format";
+import { BagLines } from "@/components/BagLines";
+import { cartTotals, money, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
 import { borderWidth, colors, radius } from "@/lib/theme";
@@ -45,55 +45,7 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
           </View>
 
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14, gap: 10 }}>
-            {cart.map((line) => {
-              const item = items.find((i) => i.id === line.itemId);
-              if (!item) return null;
-              const blurb = optionBlurb({ milk: line.milk, extraShot: line.extraShot, selections: line.selections, item }, undefined, cafe);
-              return (
-                <View key={line.lineId} style={styles.line}>
-                  <View style={styles.lineTop}>
-                    <Text style={styles.lineName}>{item.name.toUpperCase()}</Text>
-                    <Text style={styles.linePrice}>{money(lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe) * line.qty, cur)}</Text>
-                  </View>
-                  <View style={styles.lineMid}>
-                    <View style={styles.miniPrep}>
-                      <Text style={styles.miniPrepTxt}>PREP: {item.prepMinutes} MINS</Text>
-                    </View>
-                    {blurb ? <Text style={styles.blurb}>{blurb}</Text> : null}
-                  </View>
-                  <View style={styles.lineBot}>
-                    <Text style={styles.each}>{money(lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe), cur)} each</Text>
-                    <Stepper qty={line.qty} onDec={() => setQty(line.lineId, line.qty - 1)} onInc={() => setQty(line.lineId, line.qty + 1)} />
-                  </View>
-                </View>
-              );
-            })}
-
-            {cafe.cashOnly ? (
-              <View style={[styles.cashNote, { backgroundColor: colors.goldSoft }]}>
-                <Text style={styles.cashNoteTxt}>
-                  CASH EXCLUSIVE: HAND EXACT CASH TO COUNTER CASHIER.
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.sum}>
-              <View style={styles.sumRow}>
-                <Text style={styles.sumLbl}>Subtotal</Text>
-                <Text style={styles.sumVal}>{money(totals.subtotal, cur)}</Text>
-              </View>
-              {totals.tax > 0 ? (
-                <View style={styles.sumRow}>
-                  <Text style={styles.sumLbl}>{taxLabel(totals.taxName, totals.taxRate)}</Text>
-                  <Text style={styles.sumVal}>{money(totals.tax, cur)}</Text>
-                </View>
-              ) : null}
-              <View style={styles.rule} />
-              <View style={styles.sumRow}>
-                <Text style={styles.due}>TOTAL DUE {cafe.cashOnly ? "(CASH)" : ""}</Text>
-                <Text style={styles.dueAmt}>{money(totals.total, cur)}</Text>
-              </View>
-            </View>
+            <BagLines />
           </ScrollView>
 
           <Pressable
@@ -151,25 +103,6 @@ const styles = StyleSheet.create({
   prepLbl: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2, color: colors.ink },
   prepBadge: { paddingHorizontal: 10, paddingVertical: 4, borderWidth, borderColor: colors.ink },
   prepBadgeTxt: { fontSize: 11, fontWeight: "800", color: colors.ink },
-  line: { backgroundColor: colors.white, borderWidth, borderColor: colors.ink, padding: 12, gap: 8 },
-  lineTop: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  lineName: { flex: 1, fontSize: 13, fontWeight: "800", color: colors.ink, letterSpacing: 0.4 },
-  linePrice: { fontSize: 13, fontWeight: "800", color: colors.ink },
-  lineMid: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  miniPrep: { backgroundColor: colors.ink, paddingHorizontal: 8, paddingVertical: 3 },
-  miniPrepTxt: { color: colors.gold, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
-  blurb: { fontSize: 12, color: colors.muted },
-  lineBot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  each: { fontSize: 12, color: colors.muted },
-  cashNote: { borderWidth, borderColor: colors.ink, padding: 12 },
-  cashNoteTxt: { fontSize: 11, fontWeight: "800", letterSpacing: 0.8, color: colors.ink },
-  sum: { marginTop: 8, gap: 8 },
-  sumRow: { flexDirection: "row", justifyContent: "space-between" },
-  sumLbl: { color: colors.muted, fontSize: 13 },
-  sumVal: { color: colors.ink, fontSize: 13, fontWeight: "700" },
-  rule: { height: 1, backgroundColor: colors.ink, marginVertical: 4 },
-  due: { fontSize: 13, fontWeight: "800", letterSpacing: 1, color: colors.ink },
-  dueAmt: { fontSize: 20, fontWeight: "800", color: colors.ink },
   cta: {
     margin: 14,
     minHeight: 52,
