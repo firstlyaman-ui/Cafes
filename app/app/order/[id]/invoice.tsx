@@ -115,6 +115,9 @@ export default function OrderInvoice() {
         {order.notes ? <Text style={styles.notes}>Note: {order.notes}</Text> : null}
         <View style={styles.rule} />
         <Row k="Subtotal" v={money(order.subtotal, cur)} />
+        {order.discount ? (
+          <Row k={order.rewardUsed ? "Free item (stamp card)" : `Discount ${order.promoCode || ""}`.trim()} v={`-${money(order.discount, cur)}`} />
+        ) : null}
         {(() => {
           const name = order.taxName || cafe.taxName || "Tax";
           if (isGstSplit(name, rate) && order.tax > 0) {

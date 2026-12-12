@@ -4,6 +4,7 @@ import { Alert, Image, Platform, Pressable, StyleSheet, Text, View } from "react
 
 import { LoginGate } from "@/components/LoginGate";
 import { MenuScanner } from "@/components/MenuScanner";
+import { OffersPanel } from "@/components/OffersPanel";
 import { QrImage, printQrSheet } from "@/components/QrImage";
 import { ActionStrip, SwipePager } from "@/components/SwipePager";
 import { Banner, Btn, Chip, Field, Loading, Screen, Toggle } from "@/components/ui";
@@ -686,6 +687,8 @@ export default function Owner() {
           ) : null}
           <Btn label={busy ? "Saving…" : "Save guest controls"} onPress={() => void saveProfile()} disabled={busy} />
         </View>
+
+        <OffersPanel />
 
         <View style={styles.card}>
           <Text style={styles.section}>Categories</Text>

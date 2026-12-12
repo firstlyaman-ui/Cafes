@@ -165,6 +165,11 @@ export default function CafeTableMenu() {
       {(cafe.headerMessages || [])[0] ? (
         <Text style={styles.notice} numberOfLines={2}>{(cafe.headerMessages || [])[0]}</Text>
       ) : null}
+      {(cafe.stampsGoal || 0) > 0 ? (
+        <Text style={styles.stampLine}>
+          {t(lang, "stampsLead")} {cafe.stampsGoal} {t(lang, "stampsTail")}
+        </Text>
+      ) : null}
 
       <LastCallBanner
         enabled={cafe.lastCallEnabled}
@@ -339,6 +344,7 @@ const styles = StyleSheet.create({
   },
   logo: { width: 40, height: 40, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
   logoTxt: { color: colors.white, fontWeight: "800", fontSize: 18 },
+  stampLine: { paddingHorizontal: 16, paddingVertical: 6, fontSize: 13, fontWeight: "700", color: colors.ready },
   notice: { paddingHorizontal: 16, paddingVertical: 8, fontSize: 13, fontWeight: "600", color: colors.muted, backgroundColor: colors.wash },
   logoImg: { width: 40, height: 40, borderRadius: 8 },
   cafe: { fontSize: 14, fontWeight: "800", letterSpacing: 0.6, color: colors.ink },

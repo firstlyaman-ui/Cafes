@@ -54,10 +54,11 @@ export function isGstSplit(taxName?: string, taxRate?: number): boolean {
 }
 
 /** The tax rate an order was actually charged at, from its own totals (falls back to the cafe's rate). */
-export function orderTaxRate(order: { subtotal: number; tax: number }, fallback?: number): number {
-  if (order.subtotal > 0 && order.tax > 0) {
+export function orderTaxRate(order: { subtotal: number; tax: number; discount?: number }, fallback?: number): number {
+  const taxable = order.subtotal - (Number(order.discount) || 0);
+  if (taxable > 0 && order.tax > 0) {
     // Snap to the nearest 0.25% so rounding on the bill doesn't show 4.98%.
-    return Math.round((order.tax / order.subtotal) * 400) / 400;
+    return Math.round((order.tax / taxable) * 400) / 400;
   }
   return Number(fallback) || 0;
 }

@@ -118,6 +118,8 @@ function mapApiCafe(c: {
   fssai?: string;
   reviewUrl?: string;
   logoUrl?: string;
+  stampsGoal?: number;
+  rewardMax?: number;
 }): CafeProfile {
   const currency = (c.currency === "INR" || c.currency === "NPR" || c.currency === "USD" ? c.currency : "USD") as CafeProfile["currency"];
   const taxRate =
@@ -169,6 +171,8 @@ function mapApiCafe(c: {
     fssai: c.fssai || "",
     reviewUrl: c.reviewUrl || "",
     logoUrl: c.logoUrl || "",
+    stampsGoal: Number(c.stampsGoal) || 0,
+    rewardMax: Number(c.rewardMax) || 0,
   };
 }
 
@@ -233,6 +237,10 @@ function mapApiOrder(o: any): Order {
     paymentMethod: o.paymentMethod || undefined,
     acceptedAt: Number(o.acceptedAt) || 0,
     invoiceNo: o.invoiceNo || "",
+    discount: Number(o.discount) || 0,
+    promoCode: o.promoCode || "",
+    rewardUsed: !!o.rewardUsed,
+    whatsappOptIn: !!o.whatsappOptIn,
   };
 }
 
@@ -288,6 +296,8 @@ interface Store extends Persist {
     notes: string;
     diningOption?: DiningOption;
     whatsappOptIn?: boolean;
+    promoCode?: string;
+    useReward?: boolean;
   }) => Promise<Order | null>;
   setOrderStatus: (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => Promise<{ ok: true } | { ok: false; error: string }>;
   undoOrderStatus: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -953,6 +963,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       notes: string;
       diningOption?: DiningOption;
       whatsappOptIn?: boolean;
+      promoCode?: string;
+      useReward?: boolean;
     }) => {
       const s = stateRef.current;
       if (!s.cart.length) return null;
@@ -1029,6 +1041,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           items,
           diningOption,
           whatsappOptIn: input.whatsappOptIn === true && !!localOrder.phone,
+          ...(input.useReward ? { useReward: true } : input.promoCode ? { promoCode: input.promoCode } : {}),
         };
         let created: any = null;
         let lastErr: unknown = null;

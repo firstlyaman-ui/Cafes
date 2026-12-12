@@ -21,6 +21,7 @@ const { scanMenuImage } = require("./menuScan");
 const { hashPassword, verifyPassword, defaultCredsForSlug, DEMO_PASS, DEMO_USERS } = require("./auth");
 const session = require("./session");
 const { buildReport, ordersCsv, localDayStart } = require("./reports");
+const offers = require("./offers");
 const {
   defaultSurcharges,
   cafeAltMilkPrice,
@@ -121,6 +122,8 @@ function mapCafe(row) {
     fssai: row.fssai || "",
     reviewUrl: row.review_url || "",
     logoUrl: row.logo_url || "",
+    stampsGoal: Number(row.stamps_goal) || 0,
+    rewardMax: Number(row.reward_max) || 0,
     updatedAt: row.updated_at === undefined || row.updated_at === null ? 0 : Number(row.updated_at),
     createdAt: row.created_at,
   };
@@ -212,6 +215,9 @@ function mapOrder(row) {
     // 0 while the order waits for staff to accept it.
     acceptedAt: Number(row.accepted_at) || 0,
     invoiceNo: row.invoice_no || "",
+    discount: Number(row.discount) || 0,
+    promoCode: row.promo_code || "",
+    rewardUsed: !!Number(row.reward_used),
     whatsappOptIn: !!Number(row.whatsapp_opt_in),
   };
 }
@@ -496,6 +502,7 @@ async function createApp() {
   // Menu photos are bigger than normal JSON bodies; only that route gets the higher limit.
   app.use("/cafes/:slug/menu/scan", express.json({ limit: "5mb" }));
   app.use(express.json({ limit: "2mb" }));
+  offers.registerOfferRoutes(app, store, { wrap, requireOwner, rateLimit: rateLimitPin });
 
   app.get(
     "/health",
@@ -687,6 +694,8 @@ async function createApp() {
         if (b.fssai !== undefined) extras.fssai = b.fssai || null;
         if (b.reviewUrl !== undefined) extras.review_url = b.reviewUrl || null;
         if (b.logoUrl !== undefined) extras.logo_url = b.logoUrl || null;
+        if (b.stampsGoal !== undefined) extras.stamps_goal = b.stampsGoal;
+        if (b.rewardMax !== undefined) extras.reward_max = b.rewardMax;
         await store.setCafeExtras(cafe.id, extras);
       }
       const updated = await store.updateCafe(cafe.id, {
@@ -1222,7 +1231,20 @@ async function createApp() {
       }
 
       // Server recomputes — client subtotal/tax/total/unitPrice ignored
-      const priced = recomputeOrder(pricedLines, cafe, prepList);
+      const base = recomputeOrder(pricedLines, cafe, prepList);
+      const offer = await offers.pickOffer(store, cafe, {
+        promoCode: b.promoCode,
+        useReward: b.useReward === true,
+        phone: b.phone,
+        subtotal: base.subtotal,
+        lines: pricedLines,
+        now: Date.now(),
+      });
+      if (offer.error) return sendError(res, 400, "OFFER_INVALID", offer.error);
+      if (offer.promoId && !(await offers.usePromo(store, offer.promoId))) {
+        return sendError(res, 400, "OFFER_INVALID", "That code has been used up");
+      }
+      const priced = offers.applyDiscount(base, offer.discount);
       const clientWait = Number(b.estimatedWait || b.estimated_wait);
       const wait = Number.isFinite(clientWait) && clientWait > 0
         ? Math.max(priced.estimatedWait, Math.min(120, clientWait))
@@ -1278,6 +1300,15 @@ async function createApp() {
           if (existing) return res.status(200).json(mapOrder(existing));
         }
         throw e;
+      }
+      if (offer.discount || offers.phoneKey(b.phone)) {
+        await offers.saveOrderOffer(store, row.id, cafe.id, {
+          discount: offer.discount,
+          promoCode: offer.promoCode,
+          rewardUsed: offer.rewardUsed,
+          phone: b.phone,
+        });
+        row = { ...row, discount: offer.discount, promo_code: offer.promoCode || null, reward_used: offer.rewardUsed ? 1 : 0 };
       }
       const phoneDigits = String(b.phone || "").replace(/\D/g, "");
       if (b.whatsappOptIn === true && phoneDigits.length >= 10) {

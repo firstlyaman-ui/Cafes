@@ -8,7 +8,7 @@ import { trackPageview } from "@/lib/google";
 import { CallButtons } from "@/components/GuestTools";
 import { Btn, Loading, Screen } from "@/components/ui";
 import { t } from "@/lib/i18n";
-import { gstHalfLabel, isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy, orderTaxRate } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -186,19 +186,27 @@ export default function OrderStatusScreen() {
             <Text style={{ fontWeight: "800" }}>{money(line.unitPrice * line.qty, cur)}</Text>
           </View>
         ))}
+        {order.discount ? (
+          <View style={styles.row}>
+            <Text style={{ color: colors.ready, fontWeight: "700" }}>
+              {order.rewardUsed ? "Free item" : `Offer ${order.promoCode || ""}`.trim()}
+            </Text>
+            <Text style={{ color: colors.ready, fontWeight: "700" }}>-{money(order.discount, cur)}</Text>
+          </View>
+        ) : null}
         {(() => {
           const name = order.taxName || cafe.taxName || "Tax";
-          const rate = cafe.taxRate;
+          const rate = orderTaxRate(order, cafe.taxRate);
           if (!(order.tax > 0)) return null;
           if (isGstSplit(name, rate)) {
             return (
               <>
                 <View style={styles.row}>
-                  <Text style={{ color: colors.muted }}>CGST ({gstHalfLabel(cafe.taxRate)})</Text>
+                  <Text style={{ color: colors.muted }}>CGST ({gstHalfLabel(rate)})</Text>
                   <Text>{money(half, cur)}</Text>
                 </View>
                 <View style={styles.row}>
-                  <Text style={{ color: colors.muted }}>SGST ({gstHalfLabel(cafe.taxRate)})</Text>
+                  <Text style={{ color: colors.muted }}>SGST ({gstHalfLabel(rate)})</Text>
                   <Text>{money(order.tax - half, cur)}</Text>
                 </View>
               </>

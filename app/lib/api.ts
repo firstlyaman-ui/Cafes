@@ -374,6 +374,7 @@ export type Report = {
   menuMatrix: { averageMargin: number; costsMissing: number };
   addOnRate: number;
   categoryMix: { name: string; sales: number; share: number }[];
+  offers?: { orders: number; discountGiven: number; stampRewards: number; salesWithOffer: number };
   dining: { dineIn: number; takeaway: number };
   guests: {
     withPhone: number;
@@ -556,4 +557,32 @@ export function tableUrlFor(slug: string, table: number | string) {
     }
   }
   return `${PUBLIC_WEB_ORIGIN}${path}`;
+}
+
+/** Owner: list, make and switch promo codes. */
+export function listPromosApi(slug: string, ownerPin: string) {
+  return req<any[]>(`/cafes/${encodeURIComponent(slug)}/promos`, { ownerPin });
+}
+export function createPromoApi(slug: string, body: Record<string, unknown>, ownerPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/promos`, { method: "POST", body: JSON.stringify(body), ownerPin });
+}
+export function patchPromoApi(slug: string, id: string, body: Record<string, unknown>, ownerPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/promos/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+    ownerPin,
+  });
+}
+/** Guest: check a code against the bag before ordering. */
+export function checkPromoApi(slug: string, code: string, subtotal: number) {
+  return req<{ code: string; label: string; discount: number }>(`/cafes/${encodeURIComponent(slug)}/promos/check`, {
+    method: "POST",
+    body: JSON.stringify({ code, subtotal }),
+  });
+}
+/** Guest: stamps for a mobile number (a count only). */
+export function stampsApi(slug: string, phone: string) {
+  return req<{ goal: number; stamps: number; rewardReady: boolean; rewardMax: number }>(
+    `/cafes/${encodeURIComponent(slug)}/stamps?phone=${encodeURIComponent(phone)}`,
+  );
 }

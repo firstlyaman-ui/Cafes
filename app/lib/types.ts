@@ -30,7 +30,25 @@ export type CurrencyCode = "USD" | "INR" | "NPR";
 
 export type DiningOption = "dine_in" | "takeaway";
 
+/** A code the owner hands out, e.g. on Instagram or a flyer. */
+export interface PromoCode {
+  id: string;
+  code: string;
+  kind: "percent" | "flat";
+  value: number;
+  minSubtotal: number;
+  maxUses: number;
+  uses: number;
+  endsAt: number;
+  active: boolean;
+  createdAt: number;
+}
+
 export interface CafeProfile {
+  /** Stamp card: paid orders needed for a free item. 0 is off. */
+  stampsGoal?: number;
+  /** Most a free item can be worth. 0 means any item. */
+  rewardMax?: number;
   /** UPI ID guests can pay to (India), like name@okhdfcbank. */
   upiId?: string;
   /** Item ids that sold most lately, for a Bestseller badge. */
@@ -156,6 +174,11 @@ export interface Order {
   acceptedAt?: number;
   /** GST bill number, given when payment is taken, e.g. VB/26-27/00042. */
   invoiceNo?: string;
+  /** Money off before tax, from a promo code or a stamp card reward. */
+  discount?: number;
+  promoCode?: string;
+  rewardUsed?: boolean;
+  whatsappOptIn?: boolean;
   updatedAt?: number;
   /** When staff took payment, and how. */
   paidAt?: number;

@@ -83,6 +83,10 @@ const patchCafeSchema = z.object({
   last_call_minutes: z.union([z.number(), z.string()]).optional(),
   // A UPI ID looks like name@bank. Empty string clears it.
   acceptOrders: z.boolean().optional(),
+  // Stamp card: 0 turns it off; otherwise paid orders needed for a free item.
+  stampsGoal: z.number().int().min(0).max(30).optional(),
+  // Most a free item can be worth; 0 means any item.
+  rewardMax: z.number().min(0).max(100000).optional(),
   // 15-character GSTIN, e.g. 09AAACH7409R1ZZ. Empty string clears it.
   gstin: z
     .string()
@@ -178,6 +182,8 @@ const placeOrderSchema = z.object({
   phone: z.string().max(20).optional(),
   /** Only true when the guest ticked the WhatsApp offers box themselves. */
   whatsappOptIn: z.boolean().optional(),
+  promoCode: z.string().max(30).optional(),
+  useReward: z.boolean().optional(),
   notes: z.string().optional(),
   items: z.array(orderLineSchema).min(1, "items required"),
   subtotal: z.union([z.number(), z.string()]).optional(),

@@ -31,6 +31,9 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
     "",
     `Subtotal  ${money(order.subtotal, cur)}`,
   ];
+  if (order.discount) {
+    lines.push(`${order.rewardUsed ? "Free item" : `Discount ${order.promoCode || ""}`.trim()}  -${money(order.discount, cur)}`);
+  }
   const name = order.taxName || cafe.taxName || "Tax";
   const rate = orderTaxRate(order, cafe.taxRate);
   if (isGstSplit(name, rate) && order.tax > 0) {

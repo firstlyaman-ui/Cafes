@@ -5,7 +5,7 @@
  */
 
 /** Cafe settings added after the first release, saved one column at a time. */
-const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url"];
+const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_url", "logo_url", "stamps_goal", "reward_max"];
 
 const CALL_KINDS = ["waiter", "bill"];
 
@@ -31,6 +31,8 @@ function billPrefix(slug) {
 }
 
 function addSharedMethods(store, db) {
+  /** Plain query helpers for modules like offers.js that keep their own SQL. */
+  store.offersDb = db;
   /** Saves the guest's own tick for WhatsApp offers. Off unless they ticked it. */
   store.setWhatsappOptIn = async (orderId, cafeId, on) => {
     await db.run("UPDATE orders SET whatsapp_opt_in = ? WHERE id = ? AND cafe_id = ?", [on ? 1 : 0, orderId, cafeId]);

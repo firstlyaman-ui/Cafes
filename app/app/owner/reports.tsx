@@ -317,6 +317,13 @@ export default function Reports() {
                 <Row k="Dine-in" v={m(report.dining.dineIn)} />
                 <Row k="Takeaway" v={m(report.dining.takeaway)} />
                 <Row k="Orders with a paid add-on" v={`${report.addOnRate}%`} />
+                {report.offers && report.offers.orders > 0 ? (
+                  <>
+                    <Row k="Orders with an offer" v={`${report.offers.orders} · ${m(report.offers.salesWithOffer)}`} />
+                    <Row k="Discount given" v={m(report.offers.discountGiven)} />
+                    <Row k="Stamp card rewards" v={String(report.offers.stampRewards)} />
+                  </>
+                ) : null}
               </Section>
             </View>
             <View style={styles.col}>

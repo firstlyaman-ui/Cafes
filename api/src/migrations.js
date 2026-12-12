@@ -208,6 +208,56 @@ const MIGRATIONS = [
     sqlite: ["ALTER TABLE orders ADD COLUMN whatsapp_opt_in INTEGER NOT NULL DEFAULT 0"],
     postgres: ["ALTER TABLE orders ADD COLUMN IF NOT EXISTS whatsapp_opt_in INTEGER NOT NULL DEFAULT 0"],
   },
+  {
+    version: 6,
+    name: "Promo codes and stamp card",
+    sqlite: [
+      "ALTER TABLE orders ADD COLUMN discount REAL NOT NULL DEFAULT 0",
+      "ALTER TABLE orders ADD COLUMN promo_code TEXT",
+      "ALTER TABLE orders ADD COLUMN reward_used INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE orders ADD COLUMN phone_key TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_orders_phone_key ON orders (cafe_id, phone_key)",
+      "ALTER TABLE cafes ADD COLUMN stamps_goal INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE cafes ADD COLUMN reward_max REAL NOT NULL DEFAULT 0",
+      `CREATE TABLE IF NOT EXISTS promo_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cafe_id INTEGER NOT NULL,
+        code TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value REAL NOT NULL,
+        min_subtotal REAL NOT NULL DEFAULT 0,
+        max_uses INTEGER NOT NULL DEFAULT 0,
+        uses INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        ends_at INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        UNIQUE (cafe_id, code)
+      )`,
+    ],
+    postgres: [
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount DOUBLE PRECISION NOT NULL DEFAULT 0",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS promo_code TEXT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS reward_used INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS phone_key TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_orders_phone_key ON orders (cafe_id, phone_key)",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS stamps_goal INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS reward_max DOUBLE PRECISION NOT NULL DEFAULT 0",
+      `CREATE TABLE IF NOT EXISTS promo_codes (
+        id SERIAL PRIMARY KEY,
+        cafe_id INTEGER NOT NULL,
+        code TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        value DOUBLE PRECISION NOT NULL,
+        min_subtotal DOUBLE PRECISION NOT NULL DEFAULT 0,
+        max_uses INTEGER NOT NULL DEFAULT 0,
+        uses INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        ends_at BIGINT NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        UNIQUE (cafe_id, code)
+      )`,
+    ],
+  },
 ];
 
 function orderItemArgs(r) {

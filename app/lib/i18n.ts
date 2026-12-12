@@ -32,6 +32,11 @@ const STRINGS = {
   accepted: { en: "The cafe has your order.", hi: "कैफ़े को आपका ऑर्डर मिल गया है।" },
   orderAgain: { en: "Order again", hi: "फिर से ऑर्डर करें" },
   fssai: { en: "FSSAI licence", hi: "FSSAI लाइसेंस" },
+  stampsLead: { en: "Stamp card: every", hi: "स्टैम्प कार्ड: हर" },
+  stampsTail: {
+    en: "paid orders, the next one has a free item. Add your mobile number at checkout.",
+    hi: "भुगतान वाले ऑर्डर के बाद अगले ऑर्डर में एक आइटम मुफ़्त। चेकआउट पर मोबाइल नंबर डालें।",
+  },
 } as const;
 
 export type StringKey = keyof typeof STRINGS;

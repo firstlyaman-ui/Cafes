@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
 import { PairingSuggestion } from "@/components/PairingSuggestion";
 import { Btn, Field, Loading, Screen } from "@/components/ui";
-import { cartTotals, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import * as api from "@/lib/api";
+import { cartTotals, gstHalfLabel, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius } from "@/lib/theme";
@@ -13,7 +14,7 @@ import type { DiningOption } from "@/lib/types";
 
 export default function Checkout() {
   const params = useLocalSearchParams<{ table?: string; slug?: string }>();
-  const { cart, items, cafe, guest, cartTable, ready, placeOrder } = useStore();
+  const { cart, items, cafe, guest, cartTable, ready, placeOrder, cafeSlug, apiOnline } = useStore();
   const table = padTable(String(params.table || cartTable || "04"));
   const [name, setName] = useState(guest.name);
   const [phone, setPhone] = useState(guest.phone);
@@ -23,7 +24,87 @@ export default function Checkout() {
   const [dining, setDining] = useState<DiningOption>("dine_in");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const totals = cartTotals(cart, items, cafe);
+  const base = cartTotals(cart, items, cafe);
+
+  // Offers: one promo code or the stamp card's free item, taken off before tax.
+  const [codeInput, setCodeInput] = useState("");
+  const [promo, setPromo] = useState<{ code: string; label: string; discount: number } | null>(null);
+  const [promoMsg, setPromoMsg] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [stamps, setStamps] = useState<{ goal: number; stamps: number; rewardReady: boolean; rewardMax: number } | null>(null);
+  const [useReward, setUseReward] = useState(false);
+  const phoneDigits = phone.replace(/\D/g, "");
+  const stampsOn = (cafe.stampsGoal || 0) > 0 && apiOnline;
+
+  useEffect(() => {
+    if (!stampsOn || phoneDigits.length < 10) {
+      setStamps(null);
+      setUseReward(false);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      api
+        .stampsApi(cafeSlug, phoneDigits)
+        .then((r) => live && setStamps(r))
+        .catch(() => live && setStamps(null));
+    }, 500);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [stampsOn, phoneDigits, cafeSlug]);
+
+  // The bag changed: check the code again so the discount stays right.
+  useEffect(() => {
+    if (!promo) return;
+    api
+      .checkPromoApi(cafeSlug, promo.code, base.subtotal)
+      .then((r) => setPromo(r))
+      .catch((e) => {
+        setPromo(null);
+        setPromoMsg(e?.message || "That code no longer applies");
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base.subtotal]);
+
+  const applyCode = async () => {
+    const code = codeInput.trim();
+    if (!code) return;
+    setChecking(true);
+    setPromoMsg("");
+    try {
+      const r = await api.checkPromoApi(cafeSlug, code, base.subtotal);
+      setPromo(r);
+      setUseReward(false);
+    } catch (e: any) {
+      setPromo(null);
+      setPromoMsg(e?.message || "That code isn't valid here");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const totals = useMemo(() => {
+    let discount = 0;
+    if (useReward && stamps?.rewardReady && cart.length) {
+      const cheapest = Math.min(
+        ...cart.map((line) => {
+          const item = items.find((i) => i.id === line.itemId);
+          return item ? lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe) : Infinity;
+        }),
+      );
+      const cap = stamps.rewardMax > 0 ? stamps.rewardMax : Infinity;
+      discount = Math.min(cheapest, cap, base.subtotal);
+    } else if (promo) {
+      discount = Math.min(promo.discount, base.subtotal);
+    }
+    if (!discount || !Number.isFinite(discount)) return { ...base, discount: 0 };
+    const taxable = Math.round((base.subtotal - discount) * 100) / 100;
+    const tax = base.taxRate > 0 ? Math.round(taxable * base.taxRate * 100) / 100 : 0;
+    const cgst = Math.round((tax / 2) * 100) / 100;
+    return { ...base, discount, tax, cgst, sgst: Math.round((tax - cgst) * 100) / 100, total: Math.round((taxable + tax) * 100) / 100 };
+  }, [base, promo, useReward, stamps, cart, items, cafe]);
   const cur = cafe.currency || "USD";
   // With a UPI ID the guest can pay by phone after ordering, so the bill is not cash-only.
   const upiOn = !!cafe.upiId && cur === "INR" && !cafe.cashOnly;
@@ -53,6 +134,8 @@ export default function Checkout() {
         notes,
         diningOption: dining,
         whatsappOptIn: offers && phone.replace(/\D/g, "").length >= 10,
+        promoCode: !useReward && promo ? promo.code : undefined,
+        useReward: useReward && !!stamps?.rewardReady,
       });
       if (!order) {
         setErr("Could not place order. Check your connection and try again.");
@@ -133,6 +216,53 @@ export default function Checkout() {
               <Text style={styles.tickTxt}>Send me offers from {cafe.name || "this cafe"} on WhatsApp. I can stop anytime.</Text>
             </Pressable>
           ) : null}
+          {stampsOn && stamps ? (
+            <View style={styles.stampBox}>
+              <Text style={styles.stampTxt}>
+                {stamps.rewardReady
+                  ? "You've earned a free item."
+                  : `${stamps.stamps} of ${stamps.goal} stamps. Each paid order adds one.`}
+              </Text>
+              {stamps.rewardReady ? (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: useReward }}
+                  onPress={() => {
+                    setUseReward((v) => !v);
+                    setPromo(null);
+                  }}
+                  style={styles.tickRow}
+                >
+                  <View style={[styles.tickBox, useReward && styles.tickBoxOn]}>
+                    {useReward ? <Text style={styles.tickMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.tickTxt}>Use it on this order (the lowest-priced item is free)</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {apiOnline && !useReward ? (
+            <View>
+              <Text style={styles.codeLbl}>Offer code</Text>
+              <View style={styles.codeRow}>
+                <TextInput
+                  value={codeInput}
+                  onChangeText={(t) => {
+                    setCodeInput(t);
+                    setPromoMsg("");
+                  }}
+                  placeholder="e.g. INSTA10"
+                  autoCapitalize="characters"
+                  accessibilityLabel="Offer code"
+                  style={styles.codeInput}
+                  onSubmitEditing={applyCode}
+                />
+                <Btn label={checking ? "Checking" : "Apply"} variant="outline" onPress={applyCode} disabled={checking || !codeInput.trim()} />
+              </View>
+              {promo ? <Text style={styles.codeOk}>{promo.label} applied</Text> : null}
+              {promoMsg ? <Text style={styles.codeErr}>{promoMsg}</Text> : null}
+            </View>
+          ) : null}
           <Field
             label="Notes for the kitchen"
             value={notes}
@@ -164,14 +294,20 @@ export default function Checkout() {
             <Text style={styles.muted}>Subtotal</Text>
             <Text>{money(totals.subtotal, cur)}</Text>
           </View>
+          {totals.discount > 0 ? (
+            <View style={styles.row}>
+              <Text style={styles.save}>{useReward ? "Free item" : `Offer ${promo?.code || ""}`}</Text>
+              <Text style={styles.save}>-{money(totals.discount, cur)}</Text>
+            </View>
+          ) : null}
           {isGstSplit(totals.taxName, totals.taxRate) ? (
             <>
               <View style={styles.row}>
-                <Text style={styles.muted}>CGST (2.5%)</Text>
+                <Text style={styles.muted}>CGST ({gstHalfLabel(totals.taxRate)})</Text>
                 <Text>{money(totals.cgst, cur)}</Text>
               </View>
               <View style={styles.row}>
-                <Text style={styles.muted}>SGST (2.5%)</Text>
+                <Text style={styles.muted}>SGST ({gstHalfLabel(totals.taxRate)})</Text>
                 <Text>{money(totals.sgst, cur)}</Text>
               </View>
             </>
@@ -277,4 +413,22 @@ const styles = StyleSheet.create({
   tickBoxOn: { backgroundColor: colors.dark, borderColor: colors.dark },
   tickMark: { color: colors.white, fontSize: 14, fontWeight: "700" },
   tickTxt: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.ink },
+  stampBox: { backgroundColor: colors.wash, borderRadius: radius, padding: 12, gap: 6 },
+  stampTxt: { fontSize: 14, fontWeight: "700", color: colors.ink },
+  codeLbl: { fontSize: 13, fontWeight: "700", color: colors.ink, marginBottom: 6 },
+  codeRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  codeInput: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: borderWidth,
+    borderColor: colors.line,
+    borderRadius: radius,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: colors.ink,
+    backgroundColor: colors.white,
+  },
+  codeOk: { marginTop: 6, fontSize: 13, color: colors.ready, fontWeight: "700" },
+  codeErr: { marginTop: 6, fontSize: 13, color: colors.danger },
+  save: { color: colors.ready, fontWeight: "700" },
 });

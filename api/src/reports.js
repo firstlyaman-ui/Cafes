@@ -266,6 +266,13 @@ function buildReport({ cafe, from, to, tzOffsetMin = 330, orders, prevOrders = [
   const isGst = String(cafe.tax_name || "").toUpperCase() === "GST";
   const taxMinor = sales.reduce((s, o) => s + orderMinor(o, "tax"), 0);
   const cgst = isGst ? Math.floor(taxMinor / 2) : 0;
+  const offerSales = sales.filter((o) => orderMinor(o, "discount") > 0);
+  const offers = {
+    orders: offerSales.length,
+    discountGiven: money(offerSales.reduce((s, o) => s + orderMinor(o, "discount"), 0)),
+    stampRewards: offerSales.filter((o) => Number(o.reward_used)).length,
+    salesWithOffer: money(offerSales.reduce((s, o) => s + orderMinor(o, "total"), 0)),
+  };
 
   return {
     range: { from, to, tzOffsetMin },
@@ -286,6 +293,7 @@ function buildReport({ cafe, from, to, tzOffsetMin = 330, orders, prevOrders = [
     menuMatrix: { ...matrixInfo, costsMissing: itemRows.filter((r) => r.matrix === null).length },
     addOnRate: pct(addonLines, addonEligible),
     categoryMix,
+    offers,
     dining: { dineIn: money(dining.dine_in), takeaway: money(dining.takeaway) },
     guests: { withPhone: phones.size, newGuests, returning, repeatRate: pct(returning, phones.size), top: topGuests },
     operations: {
@@ -326,7 +334,7 @@ function ordersCsv(orders, items, tzOffsetMin = 330) {
     list.push(`${r.qty} x ${r.name}${r.options ? ` (${r.options})` : ""}`);
     byOrder.set(r.order_id, list);
   }
-  const head = ["Order", "Date", "Time", "Table", "Dine-in or takeaway", "Status", "Payment", "Items", "Subtotal", "Tax", "Total", "Cancel reason"];
+  const head = ["Order", "Date", "Time", "Table", "Dine-in or takeaway", "Status", "Payment", "Items", "Subtotal", "Discount", "Offer", "Tax", "Total", "Cancel reason", "Bill no."];
   const rows = [head.join(",")];
   const sorted = [...orders].sort((a, b) => Number(a.created_at) - Number(b.created_at));
   for (const o of sorted) {
@@ -342,9 +350,12 @@ function ordersCsv(orders, items, tzOffsetMin = 330) {
         o.payment_method || "",
         (byOrder.get(o.id) || []).join("; "),
         money(orderMinor(o, "subtotal")).toFixed(2),
+        money(orderMinor(o, "discount")).toFixed(2),
+        Number(o.reward_used) ? "Stamp card" : o.promo_code || "",
         money(orderMinor(o, "tax")).toFixed(2),
         money(orderMinor(o, "total")).toFixed(2),
         o.cancel_reason || "",
+        o.invoice_no || "",
       ]
         .map(csvCell)
         .join(",")
