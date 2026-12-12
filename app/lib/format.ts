@@ -141,7 +141,7 @@ export function cartTotals(
   const subtotal = lines.reduce((sum, line) => {
     const item = items.find((i) => i.id === line.itemId);
     if (!item) return sum;
-    return sum + lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe) * line.qty;
+    return sum + lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafeOrCurrency) * line.qty;
   }, 0);
   const roundedSub = Math.round(subtotal * 100) / 100;
   const tax = Math.round(roundedSub * rate * 100) / 100;

@@ -159,6 +159,38 @@ function priceFromModifiers(basePrice, modifiers, selections) {
   return unit;
 }
 
+/**
+ * Check a guest's picks against the item's option rules.
+ * Drops picks that don't exist and repeats, then enforces max per group and
+ * required groups. Returns { selections } or { error } with a guest-readable message.
+ */
+function validateSelections(modifiers, selections) {
+  const mods = parseModifiers(modifiers);
+  const sels = normalizeSelections(selections);
+  const seen = new Set();
+  const perGroup = new Map();
+  const out = [];
+  for (const sel of sels) {
+    const group = mods.find((g) => g.id === sel.groupId);
+    if (!group || !group.options.some((o) => o.id === sel.optionId)) continue;
+    const key = `${sel.groupId}::${sel.optionId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const n = (perGroup.get(group.id) || 0) + 1;
+    if (n > group.max) {
+      return { error: `Pick at most ${group.max} for ${group.name.toLowerCase()}` };
+    }
+    perGroup.set(group.id, n);
+    out.push(sel);
+  }
+  for (const g of mods) {
+    if (g.required && g.options.length && !perGroup.get(g.id)) {
+      return { error: `Choose ${g.name.toLowerCase()}` };
+    }
+  }
+  return { selections: out };
+}
+
 /** Snapshot legacy milk / extraShot for order display when possible. */
 function legacyFromSelections(selections, modifiers) {
   const mods = parseModifiers(modifiers);
@@ -186,5 +218,6 @@ module.exports = {
   resolveSelections,
   priceFromModifiers,
   legacyFromSelections,
+  validateSelections,
   slugify,
 };

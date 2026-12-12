@@ -930,7 +930,12 @@ async function createApp() {
         if (row.available === 0 || row.available === false) {
           return sendError(res, 400, "SOLD_OUT", `${row.name || "Item"} is sold out`);
         }
-        pricedLines.push(priceLine(row, line, cafe));
+        try {
+          pricedLines.push(priceLine(row, line, cafe));
+        } catch (e) {
+          if (e && e.code === "OPTION_RULES") return sendError(res, 400, "VALIDATION_ERROR", e.message);
+          throw e;
+        }
         prepList.push(row.prep_minutes);
       }
 

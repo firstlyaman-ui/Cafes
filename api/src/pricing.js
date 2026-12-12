@@ -5,7 +5,16 @@ const {
   resolveSelections,
   priceFromModifiers,
   legacyFromSelections,
+  validateSelections,
 } = require("./modifiers");
+
+/** Thrown when a guest's option picks break the item's rules. */
+class OptionRuleError extends Error {
+  constructor(message) {
+    super(message);
+    this.code = "OPTION_RULES";
+  }
+}
 
 function defaultSurcharges(currency) {
   const c = String(currency || "USD").toUpperCase();
@@ -68,7 +77,9 @@ function priceLine(itemRow, line, cafe) {
   let selections;
 
   if (modifiers.length) {
-    selections = resolveSelections(line, modifiers);
+    const checked = validateSelections(modifiers, resolveSelections(line, modifiers));
+    if (checked.error) throw new OptionRuleError(`${itemRow.name || "Item"}: ${checked.error}`);
+    selections = checked.selections;
     unit = roundMoney(priceFromModifiers(itemRow.price, modifiers, selections));
     const legacy = legacyFromSelections(selections, modifiers);
     milk = legacy.milk;
@@ -109,6 +120,7 @@ function recomputeOrder(pricedLines, cafe, prepMinutesList = []) {
 }
 
 module.exports = {
+  OptionRuleError,
   defaultSurcharges,
   cafeAltMilkPrice,
   cafeExtraShotPrice,

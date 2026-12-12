@@ -166,3 +166,71 @@ export function legacyFromSelections(selections?: ModifierSelection[]): {
 export function nidShort(prefix = "mod"): string {
   return `${prefix}-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 6)}`;
 }
+
+/** Picked options per group id (a group with max > 1 can hold several). */
+export type PickedOptions = Record<string, string[]>;
+
+/**
+ * Starting choices for the options popup. Nothing that costs extra is ever
+ * picked for the guest: required groups start on their first free option
+ * (or their first option when none is free), and optional single-choice groups
+ * with several options start on their first free one (e.g. Whole milk).
+ * Optional add-ons such as an extra shot start unticked.
+ */
+export function initialPicked(mods: ModifierGroup[]): PickedOptions {
+  const out: PickedOptions = {};
+  for (const g of mods) {
+    if (!g.options.length) continue;
+    const free = g.options.find((o) => !(Number(o.price) > 0));
+    if (g.required) {
+      out[g.id] = [(free || g.options[0]).id];
+    } else if ((g.max ?? 1) === 1 && g.options.length > 1 && free) {
+      out[g.id] = [free.id];
+    }
+  }
+  return out;
+}
+
+/** Tap an option: single-choice groups switch (or untick when optional); multi-choice groups toggle up to max. */
+export function togglePicked(
+  mods: ModifierGroup[],
+  picked: PickedOptions,
+  groupId: string,
+  optionId: string,
+): PickedOptions {
+  const g = mods.find((m) => m.id === groupId);
+  if (!g || !g.options.some((o) => o.id === optionId)) return picked;
+  const cur = picked[groupId] || [];
+  const on = cur.includes(optionId);
+  let next: string[];
+  const max = g.max ?? 1;
+  if (max <= 1) {
+    if (on) next = g.required ? cur : [];
+    else next = [optionId];
+  } else if (on) {
+    next = cur.filter((id) => id !== optionId);
+    if (g.required && !next.length) next = cur;
+  } else {
+    next = cur.length >= max ? cur : [...cur, optionId];
+  }
+  const out = { ...picked };
+  if (next.length) out[groupId] = next;
+  else delete out[groupId];
+  return out;
+}
+
+export function selectionsFromPicked(mods: ModifierGroup[], picked: PickedOptions): ModifierSelection[] {
+  const out: ModifierSelection[] = [];
+  for (const g of mods) {
+    for (const optionId of picked[g.id] || []) out.push({ groupId: g.id, optionId });
+  }
+  return out;
+}
+
+/** Returns a message when a required group has no choice, else null. */
+export function missingRequired(mods: ModifierGroup[], selections: ModifierSelection[]): string | null {
+  for (const g of mods) {
+    if (g.required && !selections.some((s) => s.groupId === g.id)) return `Choose ${g.name.toLowerCase()}`;
+  }
+  return null;
+}

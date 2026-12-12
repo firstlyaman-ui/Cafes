@@ -6,8 +6,13 @@ import { money } from "@/lib/format";
 import { hapticLight } from "@/lib/haptics";
 import {
   effectiveModifiers,
+  initialPicked,
   legacyFromSelections,
+  missingRequired,
   priceWithSelections,
+  selectionsFromPicked,
+  togglePicked,
+  type PickedOptions,
 } from "@/lib/modifiers";
 import { borderWidth, colors, radius, type } from "@/lib/theme";
 import type { MenuItem, ModifierSelection } from "@/lib/types";
@@ -42,18 +47,11 @@ function Inner({
     [item, cafe?.currency, cafe?.altMilkPrice, cafe?.extraShotPrice],
   );
 
-  const [picked, setPicked] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const g of mods) {
-      if (g.options[0]) init[g.id] = g.options[0].id;
-    }
-    return init;
-  });
+  const [picked, setPicked] = useState<PickedOptions>(() => initialPicked(mods));
   const [qty, setQty] = useState(1);
 
-  const selections: ModifierSelection[] = mods
-    .filter((g) => picked[g.id])
-    .map((g) => ({ groupId: g.id, optionId: picked[g.id] }));
+  const selections: ModifierSelection[] = selectionsFromPicked(mods, picked);
+  const missing = missingRequired(mods, selections);
 
   const unit = priceWithSelections(item.price, mods, selections);
   const total = unit * qty;
@@ -79,15 +77,21 @@ function Inner({
 
         {mods.map((g) => (
           <View key={g.id} style={{ marginTop: 18 }}>
-            <Text style={styles.lbl}>{g.name}</Text>
+            <Text style={styles.lbl}>
+              {g.name}
+              {g.required ? " · required" : (g.max ?? 1) > 1 ? ` · up to ${g.max}` : " · optional"}
+            </Text>
             <View style={styles.row}>
               {g.options.map((o) => {
-                const on = picked[g.id] === o.id;
+                const on = (picked[g.id] || []).includes(o.id);
                 return (
                   <Pressable
                     key={o.id}
-                    onPress={() => setPicked((prev) => ({ ...prev, [g.id]: o.id }))}
+                    onPress={() => setPicked((prev) => togglePicked(mods, prev, g.id, o.id))}
                     style={[styles.opt, on && { backgroundColor: colors.ink }]}
+                    accessibilityRole={(g.max ?? 1) > 1 ? "checkbox" : "radio"}
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={`${o.name}${o.price ? `, plus ${money(o.price, cur)}` : ""}`}
                   >
                     <Text style={[styles.optT, on && { color: colors.white }]}>
                       {o.name}
@@ -108,7 +112,9 @@ function Inner({
           onInc={() => setQty((q) => q + 1)}
         />
         <Pressable
+          disabled={!!missing}
           onPress={() => {
+            if (missing) return;
             void hapticLight();
             const legacy = legacyFromSelections(selections);
             onAdd(
@@ -120,11 +126,12 @@ function Inner({
               qty,
             );
           }}
-          style={styles.addOrder}
+          style={[styles.addOrder, missing ? { opacity: 0.5 } : null]}
           accessibilityRole="button"
-          accessibilityLabel="Add to order"
+          accessibilityLabel={missing || "Add to order"}
+          accessibilityState={{ disabled: !!missing }}
         >
-          <Text style={styles.addOrderTxt}>ADD TO ORDER</Text>
+          <Text style={styles.addOrderTxt}>{missing ? missing.toUpperCase() : "ADD TO ORDER"}</Text>
           <View style={[styles.priceInset, { backgroundColor: accent }]}>
             <Text style={styles.priceInsetTxt}>{money(total, cur)}</Text>
           </View>
