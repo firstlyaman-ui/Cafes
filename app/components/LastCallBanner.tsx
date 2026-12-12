@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   compact: { marginHorizontal: 0, marginTop: 0 },
-  expired: { backgroundColor: "#F8E8E8" },
+  expired: { backgroundColor: colors.dangerSoft },
   k: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.ink },
   msg: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.ink, minWidth: 120 },
   timer: { fontSize: 18, fontWeight: "800", letterSpacing: 1, color: colors.ink, fontVariant: ["tabular-nums"] },

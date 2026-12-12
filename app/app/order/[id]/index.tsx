@@ -112,7 +112,7 @@ export default function OrderStatusScreen() {
         {tableLabel(order.table)} · {diningLabel(order.diningOption)} · {order.guestName}
         {statusOn ? `. Status: ${statusLabel(order.status)}.` : "."}
       </Text>
-      {authErr ? <Text style={[styles.sub, { color: "#B00020" }]}>{authErr}</Text> : null}
+      {authErr ? <Text style={[styles.sub, { color: colors.danger }]}>{authErr}</Text> : null}
 
       {order.status === "new" && order.confirmCode ? (
         <View style={styles.codeBox}>
@@ -123,14 +123,14 @@ export default function OrderStatusScreen() {
       ) : null}
 
       {!statusOn && order.status !== "cancelled" ? (
-        <View style={[styles.card, { backgroundColor: "#F5F4F0" }]}>
+        <View style={[styles.card, { backgroundColor: colors.wash }]}>
           <Text style={styles.cardK}>Status updates</Text>
           <Text style={styles.pay}>Status updates when staff shares them. Keep your order # and PIN handy at the counter.</Text>
         </View>
       ) : null}
 
       {order.status === "cancelled" ? (
-        <View style={[styles.card, { backgroundColor: "#F8E8E8" }]}>
+        <View style={[styles.card, { backgroundColor: colors.dangerSoft }]}>
           <Text style={styles.cardK}>Cancelled</Text>
           <Text style={styles.pay}>This order was cancelled. Ask staff if you need a new ticket.</Text>
         </View>
@@ -229,7 +229,7 @@ export default function OrderStatusScreen() {
             }}
           />
         ) : null}
-        {cancelErr ? <Text style={{ color: "#B00020", fontWeight: "700" }}>{cancelErr}</Text> : null}
+        {cancelErr ? <Text style={{ color: colors.danger, fontWeight: "700" }}>{cancelErr}</Text> : null}
         <Btn
           label="Share on WhatsApp"
           onPress={() => {

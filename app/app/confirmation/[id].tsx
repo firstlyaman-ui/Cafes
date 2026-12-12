@@ -62,7 +62,7 @@ export default function Confirmation() {
       <Text style={styles.sub}>
         {tableLabel(order.table)} · {diningLabel(order.diningOption)} at {cafe.name}. Cash only.
       </Text>
-      {authErr ? <Text style={[styles.sub, { color: "#B00020" }]}>{authErr}</Text> : null}
+      {authErr ? <Text style={[styles.sub, { color: colors.danger }]}>{authErr}</Text> : null}
 
       <View style={styles.hero}>
         <Text style={styles.heroLbl}>Order number</Text>

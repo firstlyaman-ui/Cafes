@@ -12,7 +12,7 @@ export default function Root({ children }: { children: ReactNode }) {
           name="description"
           content="CafeQred — table QR menus and cash ordering for independent cafes. Print codes, add your menu, go live in one sitting."
         />
-        <meta name="theme-color" content="#F5F4F0" />
+        <meta name="theme-color" content="#FAF8F5" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="CafeQred" />
@@ -33,7 +33,9 @@ export default function Root({ children }: { children: ReactNode }) {
         <style
           dangerouslySetInnerHTML={{
             __html: `
-              html, body, #root { height: 100%; background: #F5F4F0; }
+              html, body, #root { height: 100%; background: #FAF8F5; }
+              body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+              :focus-visible { outline: 2px solid #1C1917; outline-offset: 2px; }
               body { margin: 0; font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
               h1, h2, .font-display { font-family: Fraunces, Georgia, "Times New Roman", serif; }
               input, textarea, button { font-family: inherit; }

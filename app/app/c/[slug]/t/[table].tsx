@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: colors.ink,
-    backgroundColor: "#FBF8F1",
+    backgroundColor: colors.paper,
   },
   bookCardTitle: { fontSize: 16, fontWeight: "800", color: colors.ink },
   bookCardBody: { fontSize: 14, color: colors.muted, marginTop: 4, lineHeight: 20 },

@@ -359,7 +359,7 @@ export function Banner({
   kind?: "info" | "ok" | "err";
   children: React.ReactNode;
 }) {
-  const bg = kind === "ok" ? "#E8F5EC" : kind === "err" ? "#FCEBEA" : colors.wash;
+  const bg = kind === "ok" ? colors.readySoft : kind === "err" ? colors.dangerSoft : colors.wash;
   const fg = kind === "ok" ? colors.ready : kind === "err" ? colors.danger : colors.ink;
   return (
     <View style={[styles.banner, { backgroundColor: bg, borderColor: fg }]}>

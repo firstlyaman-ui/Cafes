@@ -19,12 +19,12 @@ import { cartTotals, lineUnitPrice, money, optionBlurb, tableLabel, taxLabel, wa
 import { hapticLight } from "@/lib/haptics";
 import { itemHasOptions } from "@/lib/modifiers";
 import { useStore } from "@/lib/store";
-import { colors } from "@/lib/theme";
+import { colors, fonts } from "@/lib/theme";
 import type { CartLine, MenuItem } from "@/lib/types";
 
 /** Serif face for the printed-menu feel; falls back to the system font. */
-const SERIF = Platform.select({ web: "Georgia, 'Times New Roman', serif", ios: "Georgia", android: "serif", default: undefined });
-const PAPER = "#FBF8F1";
+const SERIF = fonts.serif;
+const PAPER = colors.paper;
 const MAX_PAGE_W = 560;
 /** Height of one item row, used to decide how many items fit on a page. */
 const ROW_H = 92;
