@@ -1,0 +1,63 @@
+{
+  "name": "@firstlyaman-ui/cafeqr-qr-kit",
+  "version": "0.1.0",
+  "description": "Tiny TypeScript toolkit for CafeQR-style guest table QR URLs and printable QR helpers",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "cafeqr-qr-kit": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "cafeqr",
+    "qr-code",
+    "typescript",
+    "expo",
+    "menu",
+    "guest-url"
+  ],
+  "author": "Shubham Kedia <shubhamkedia25@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/firstlyaman-ui/cafeqr.git",
+    "directory": "packages/qr-kit"
+  },
+  "homepage": "https://cafeqred.vercel.app",
+  "bugs": {
+    "url": "https://github.com/firstlyaman-ui/cafeqr/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "peerDependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "peerDependenciesMeta": {
+    "qrcode": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "qrcode": "^1.5.4",
+    "typescript": "^5.7.2"
+  }
+}

@@ -243,6 +243,22 @@ export function postCategory(slug: string, name: string, ownerPin: string) {
   });
 }
 
+export type ScannedMenuItem = { category: string; name: string; description: string; price: number };
+
+/** Owner only: read a photo of a paper menu and return draft items (nothing is saved). */
+export function scanMenuPhoto(
+  slug: string,
+  body: { imageBase64: string; mimeType: string },
+  ownerPin: string,
+) {
+  return req<{ items: ScannedMenuItem[]; model: string }>(`/cafes/${encodeURIComponent(slug)}/menu/scan`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ownerPin,
+    timeoutMs: 60000,
+  });
+}
+
 export function patchCategory(slug: string, id: string, body: Record<string, unknown>, ownerPin: string) {
   return req(`/cafes/${encodeURIComponent(slug)}/categories/${encodeURIComponent(id)}`, {
     method: "PATCH",

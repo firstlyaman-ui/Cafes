@@ -204,7 +204,7 @@ interface Store extends Persist {
   refreshOrders: () => Promise<void>;
   refreshCafeList: () => Promise<void>;
   saveCafe: (p: Partial<CafeProfile>) => Promise<StoreResult>;
-  addCategory: (name: string) => Promise<StoreResult>;
+  addCategory: (name: string) => Promise<StoreResult & { id?: string }>;
   renameCategory: (id: string, name: string, opts?: { immediate?: boolean }) => Promise<StoreResult>;
   deleteCategory: (id: string) => Promise<StoreResult>;
   upsertItem: (item: MenuItem) => Promise<StoreResult>;
@@ -494,7 +494,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [loadCafe, mergeCafeListEntry, refreshCafeList],
   );
 
-  const addCategory = useCallback(async (name: string): Promise<StoreResult> => {
+  const addCategory = useCallback(async (name: string): Promise<StoreResult & { id?: string }> => {
     const trimmed = name.trim();
     if (!trimmed) return { ok: false, error: "Category name is required" };
     const s = stateRef.current;
@@ -502,20 +502,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const cat = (await api.postCategory(s.cafeSlug, trimmed, ownerPinRef.current)) as MenuCategory;
         setState((prev) => ({ ...prev, categories: [...prev.categories, cat] }));
-        return { ok: true };
+        return { ok: true, id: cat.id };
       } catch (e) {
         console.warn(e);
         return { ok: false, error: errMsg(e, "Could not add category") };
       }
     }
+    const id = nid("cat");
     patch((prev) => ({
       ...prev,
-      categories: [
-        ...prev.categories,
-        { id: nid("cat"), name: trimmed, sort: prev.categories.length + 1 },
-      ],
+      categories: [...prev.categories, { id, name: trimmed, sort: prev.categories.length + 1 }],
     }));
-    return { ok: true };
+    return { ok: true, id };
   }, [patch]);
 
   const renameCategory = useCallback(

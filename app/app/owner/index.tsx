@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { LoginGate } from "@/components/LoginGate";
+import { MenuScanner } from "@/components/MenuScanner";
 import { QrImage, printQrSheet } from "@/components/QrImage";
 import { ActionStrip, SwipePager } from "@/components/SwipePager";
 import { Banner, Btn, Chip, Field, Loading, Screen, Toggle } from "@/components/ui";
@@ -678,6 +679,16 @@ export default function Owner() {
             />
           </View>
         </View>
+
+        <MenuScanner
+          slug={cafe.slug || cafeSlug}
+          ownerPin={store.ownerPin}
+          currency={cafe.currency || "USD"}
+          categories={categories}
+          addCategory={addCategory}
+          upsertItem={upsertItem}
+          onMessage={flashMsg}
+        />
 
         <View style={styles.card}>
           <View style={styles.rowBetween}>
