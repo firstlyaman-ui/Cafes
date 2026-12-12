@@ -100,6 +100,7 @@ export default function Owner() {
   const [taxName, setTaxName] = useState(cafe.taxName || "Tax");
   const [upiId, setUpiId] = useState(cafe.upiId || "");
   const [acceptOn, setAcceptOn] = useState(cafe.acceptOrders !== false);
+  const [payAtEndOn, setPayAtEndOn] = useState(cafe.payAtEnd === true);
   const [gstin, setGstin] = useState(cafe.gstin || "");
   const [fssai, setFssai] = useState(cafe.fssai || "");
   const [reviewUrl, setReviewUrl] = useState(cafe.reviewUrl || "");
@@ -173,6 +174,7 @@ export default function Owner() {
     setTaxName(cafe.taxName || "Tax");
     setUpiId(cafe.upiId || "");
     setAcceptOn(cafe.acceptOrders !== false);
+    setPayAtEndOn(cafe.payAtEnd === true);
     setGstin(cafe.gstin || "");
     setFssai(cafe.fssai || "");
     setReviewUrl(cafe.reviewUrl || "");
@@ -243,6 +245,7 @@ export default function Owner() {
         taxRate: rate,
         upiId: upiId.trim(),
         acceptOrders: acceptOn,
+        payAtEnd: payAtEndOn,
         gstin: gstin.trim().toUpperCase(),
         fssai: fssai.replace(/\s/g, ""),
         reviewUrl: reviewUrl.trim(),
@@ -517,6 +520,14 @@ export default function Owner() {
                     />
                     <Text style={{ color: colors.muted, fontSize: 12 }}>
                       When on, a new order waits on the staff board until someone taps Accept, and the guest sees that it was accepted.
+                    </Text>
+                    <Toggle
+                      label={payAtEndOn ? "Dine-in guests pay at the end · on" : "Dine-in guests pay at the end · off"}
+                      on={payAtEndOn}
+                      onPress={() => setPayAtEndOn((v) => !v)}
+                    />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      When on, each table gets one open bill. Guests keep ordering from any phone, the kitchen starts right away, and staff close the bill when the table pays. Takeaway always pays first.
                     </Text>
                     <Field label="Logo image link (https)" value={logoUrl} onChangeText={setLogoUrl} placeholder="https://…" autoCapitalize="none" />
                     <Field label="Google review link (https)" value={reviewUrl} onChangeText={setReviewUrl} placeholder="https://g.page/r/…" autoCapitalize="none" />

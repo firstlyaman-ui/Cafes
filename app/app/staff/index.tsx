@@ -15,7 +15,7 @@ import { buildReceiptText, diningLabel } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { hapticMedium, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod, ServiceCall } from "@/lib/types";
+import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod, ServiceCall, TableBill } from "@/lib/types";
 import { optionBlurb } from "@/lib/format";
 
 /** Kitchen ticket: what to make, for which table, with options and the guest's note. No prices. */
@@ -116,6 +116,95 @@ function CashCounter({ total, currency }: { total: number; currency: string }) {
   );
 }
 
+function TableBillCard({
+  bill,
+  currency,
+  now,
+  onClose,
+  onReopen,
+}: {
+  bill: TableBill;
+  currency: string;
+  now: number;
+  onClose: (id: string, m: PaymentMethod) => void;
+  onReopen: (id: string) => void;
+}) {
+  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const closed = bill.status === "closed";
+  const canUndo = closed && !!bill.canUndoUntil && bill.canUndoUntil > now;
+  const live = bill.orders.filter((o) => o.status !== "cancelled");
+  const label = method === "cash" ? "Cash received" : method === "upi" ? "UPI received" : "Card paid";
+  return (
+    <View style={[styles.ticket, closed && { opacity: 0.75 }]}>
+      <View style={styles.ticketTop}>
+        <Text style={styles.tid}>{tableLabel(bill.table)}</Text>
+        <View style={[styles.st, closed && { backgroundColor: colors.ready }]}>
+          <Text style={styles.stTxt}>{closed ? "PAID" : "OPEN BILL"}</Text>
+        </View>
+      </View>
+      <Text style={styles.ago}>
+        {live.length} order{live.length === 1 ? "" : "s"} · opened {timeAgo(bill.openedAt)}
+        {bill.code ? ` · bill code ${bill.code}` : ""}
+      </Text>
+      {live.map((o) => (
+        <Text key={o.id} style={styles.line}>
+          {o.id} · {o.guestName || "Guest"} · {statusLabel(o.status)} · {money(o.total, currency)}
+        </Text>
+      ))}
+      <View style={styles.dueRow}>
+        <Text style={styles.dueLbl}>{closed ? (bill.invoiceNo ? `BILL ${bill.invoiceNo}` : "PAID") : "TABLE TOTAL"}</Text>
+        <Text style={styles.dueAmt}>{money(bill.total, currency)}</Text>
+      </View>
+      {!closed && bill.notServed > 0 ? (
+        <Text style={styles.acceptHint}>
+          {bill.notServed} order{bill.notServed === 1 ? " is" : "s are"} still being made. Serve them before closing the bill.
+        </Text>
+      ) : null}
+      {!closed && bill.notServed === 0 && live.length ? (
+        <>
+          <View style={styles.payRow} accessibilityRole="radiogroup" accessibilityLabel="How the table paid">
+            {(["cash", "upi", "card"] as PaymentMethod[]).map((m) => (
+              <Pressable
+                key={m}
+                onPress={() => setMethod(m)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: method === m }}
+                style={[styles.payChip, method === m && styles.payChipOn]}
+              >
+                <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
+                  {m === "cash" ? "Cash" : m === "upi" ? "UPI" : "Card"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {method === "cash" ? <CashCounter total={bill.total} currency={currency} /> : null}
+          <Btn
+            label={`${label} · Close table`}
+            variant="gold"
+            onPress={() =>
+              confirmOnce(`Close ${tableLabel(bill.table)} bill`, `${money(bill.total, currency)} ${label.toLowerCase()}.`, () => {
+                void hapticMedium();
+                playCashTaken();
+                onClose(bill.id, method);
+              })
+            }
+          />
+        </>
+      ) : null}
+      {canUndo ? (
+        <Btn
+          label="Undo, reopen bill"
+          variant="outline"
+          onPress={() => {
+            void hapticMedium();
+            onReopen(bill.id);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function Ticket({
   order,
   cafe,
@@ -140,11 +229,13 @@ function Ticket({
   const waitingAccept = order.status === "new" && !order.acceptedAt;
   const canUndo = !!order.canUndoUntil && order.canUndoUntil > now;
   const nxt = nextStatus(order.status);
+  // On a table bill the guest pays once at the end, so nothing is due on the ticket itself.
+  const onTab = !!order.tabId;
   // Cash-first: only `new` still awaits cash; preparing/ready already approved.
-  const due = order.status === "new";
+  const due = order.status === "new" && !onTab;
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const primaryRaw = nextStatusLabel(order.status, order.confirmCode);
-  const primary = due && primaryRaw ? primaryRaw.replace(/^Cash received/, method === "cash" ? "Cash received" : method === "upi" ? "UPI received" : "Card paid") : primaryRaw;
+  const primary = onTab && order.status === "new" ? "Start making" : due && primaryRaw ? primaryRaw.replace(/^Cash received/, method === "cash" ? "Cash received" : method === "upi" ? "UPI received" : "Card paid") : primaryRaw;
   return (
     <View style={styles.ticket}>
       <View style={styles.ticketTop}>
@@ -156,7 +247,7 @@ function Ticket({
       <Text style={styles.table}>
         {tableLabel(order.table)} · {diningLabel(order.diningOption)} · {order.guestName}
       </Text>
-      {order.status === "new" && order.confirmCode ? (
+      {!onTab && order.status === "new" && order.confirmCode ? (
         <View style={styles.pinBox}>
           <Text style={styles.pinLbl}>ORDER · PIN</Text>
           <Text style={styles.pinId}>{order.id}</Text>
@@ -204,7 +295,9 @@ function Ticket({
         <Text style={styles.dueLbl}>
           {due
             ? "AMOUNT DUE"
-            : order.status === "cancelled"
+            : onTab && order.status !== "paid" && order.status !== "cancelled"
+              ? "ON TABLE BILL"
+              : order.status === "cancelled"
               ? "CANCELLED"
               : order.paymentMethod === "upi"
                 ? "PAID BY UPI"
@@ -238,8 +331,8 @@ function Ticket({
           onPress={() => {
             confirmOnce(primary || "Confirm", "Are you sure?", () => {
               void hapticMedium();
-              if (order.status === "new") playCashTaken();
-              onAdvance(order.id, nxt, order.status === "new" ? method : undefined);
+              if (due) playCashTaken();
+              onAdvance(order.id, nxt, due ? method : undefined);
             });
           }}
           variant={order.status === "new" ? "gold" : "dark"}
@@ -283,7 +376,9 @@ function Ticket({
           variant="outline"
           onPress={() => {
             const msg =
-              order.status === "new"
+              onTab
+                ? "It comes off the table's bill."
+                : order.status === "new"
                 ? "The guest hasn't paid yet."
                 : "Cash was already taken. Give the guest their money back.";
             confirmOnce("Cancel order", msg, () => {
@@ -314,6 +409,10 @@ export default function Staff() {
     calls,
     refreshCalls,
     closeCall,
+    tabs,
+    refreshTabs,
+    closeTab,
+    reopenTab,
     loadCafe,
     refreshOrders,
     refreshCafeList,
@@ -379,16 +478,19 @@ export default function Staff() {
     const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     void refreshOrders();
     void refreshCalls();
+    void refreshTabs();
     const id = setInterval(() => {
       if (!hidden()) {
         void refreshOrders();
         void refreshCalls();
+        void refreshTabs();
       }
     }, 4000);
     const onShow = () => {
       if (!hidden()) {
         void refreshOrders();
         void refreshCalls();
+        void refreshTabs();
       }
     };
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
@@ -396,7 +498,7 @@ export default function Staff() {
       clearInterval(id);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
     };
-  }, [staffOk, apiOnline, cafeSlug, refreshOrders, refreshCalls]);
+  }, [staffOk, apiOnline, cafeSlug, refreshOrders, refreshCalls, refreshTabs]);
 
   const list = useMemo(() => {
     const src = orders.slice().sort((a, b) => b.createdAt - a.createdAt);
@@ -405,7 +507,9 @@ export default function Staff() {
   }, [orders, filter]);
 
   const cur = cafe.currency || "USD";
-  const due = orders.filter((o) => o.status === "new").reduce((n, o) => n + o.total, 0);
+  const openBills = tabs.filter((b) => b.status === "open" || (b.canUndoUntil || 0) > now);
+  const openBillTotal = tabs.filter((b) => b.status === "open").reduce((n, b) => n + b.total, 0);
+  const due = orders.filter((o) => o.status === "new" && !o.tabId).reduce((n, o) => n + o.total, 0) + openBillTotal;
   const slug = cafe.slug || cafeSlug || picked;
   const today = useMemo(() => daySummary(orders, now), [orders, now]);
 
@@ -427,7 +531,7 @@ export default function Staff() {
     );
   }
 
-  const openNew = orders.filter((o) => o.status === "new");
+  const openNew = orders.filter((o) => o.status === "new" && !o.tabId);
   const pinHint = openNew[0];
 
   return (
@@ -501,7 +605,10 @@ export default function Staff() {
                   <Text style={styles.carouselKicker}>Cash due</Text>
                   <Text style={styles.carouselTitle}>{money(due, cur)}</Text>
                   <Text style={styles.carouselMeta}>
-                    {openNew.length} new ticket{openNew.length === 1 ? "" : "s"} awaiting cash
+                    {openNew.length} ticket{openNew.length === 1 ? "" : "s"} awaiting cash
+                    {tabs.some((b) => b.status === "open")
+                      ? ` · ${tabs.filter((b) => b.status === "open").length} open table bill${tabs.filter((b) => b.status === "open").length === 1 ? "" : "s"}`
+                      : ""}
                   </Text>
                 </>
               ),
@@ -543,6 +650,35 @@ export default function Staff() {
         <Text accessibilityRole="alert" style={[styles.notes, { marginBottom: 12 }]}>
           {actionErr}
         </Text>
+      ) : null}
+
+      {openBills.length ? (
+        <View style={{ marginBottom: 16 }}>
+          <Text style={styles.colH}>TABLE BILLS · {tabs.filter((b) => b.status === "open").length} OPEN</Text>
+          <View style={styles.board}>
+            {openBills.map((b) => (
+              <View key={b.id} style={styles.col}>
+                <TableBillCard
+                  bill={b}
+                  currency={cur}
+                  now={now}
+                  onClose={(id, m) => {
+                    setActionErr("");
+                    void closeTab(id, m).then((r) => {
+                      if (!r.ok) setActionErr(`${tableLabel(b.table)}: ${r.error}`);
+                    });
+                  }}
+                  onReopen={(id) => {
+                    setActionErr("");
+                    void reopenTab(id).then((r) => {
+                      if (!r.ok) setActionErr(`${tableLabel(b.table)}: ${r.error}`);
+                    });
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+        </View>
       ) : null}
 
       <View style={styles.board}>

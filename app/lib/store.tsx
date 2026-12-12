@@ -28,6 +28,7 @@ import type {
   MenuLang,
   ServiceCall,
   ServiceCallKind,
+  TableBill,
 } from "./types";
 import { selectionsKey } from "./modifiers";
 import { OWNER_PIN, STAFF_PIN, surchargeDefaults } from "./types";
@@ -114,6 +115,7 @@ function mapApiCafe(c: {
   upiId?: string;
   updatedAt?: number;
   acceptOrders?: boolean;
+  payAtEnd?: boolean;
   gstin?: string;
   fssai?: string;
   reviewUrl?: string;
@@ -168,6 +170,7 @@ function mapApiCafe(c: {
         : Number(c.lastCallEndsAt),
     updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : undefined,
     acceptOrders: c.acceptOrders !== false,
+    payAtEnd: c.payAtEnd === true,
     gstin: c.gstin || "",
     fssai: c.fssai || "",
     reviewUrl: c.reviewUrl || "",
@@ -245,6 +248,28 @@ function mapApiOrder(o: any): Order {
     promoCode: o.promoCode || "",
     rewardUsed: !!o.rewardUsed,
     whatsappOptIn: !!o.whatsappOptIn,
+    tabId: o.tabId || undefined,
+    tabCode: o.tabCode || undefined,
+  };
+}
+
+export function mapApiTab(t: any): TableBill {
+  return {
+    id: String(t.id),
+    table: String(t.table || ""),
+    code: t.code || undefined,
+    status: t.status === "closed" ? "closed" : "open",
+    openedAt: Number(t.openedAt) || 0,
+    closedAt: Number(t.closedAt) || undefined,
+    paymentMethod: t.paymentMethod || undefined,
+    invoiceNo: t.invoiceNo || "",
+    canUndoUntil: Number(t.canUndoUntil) || undefined,
+    orders: Array.isArray(t.orders) ? t.orders.map(mapApiOrder) : [],
+    subtotal: Number(t.subtotal) || 0,
+    discount: Number(t.discount) || 0,
+    tax: Number(t.tax) || 0,
+    total: Number(t.total) || 0,
+    notServed: Number(t.notServed) || 0,
   };
 }
 
@@ -319,6 +344,13 @@ interface Store extends Persist {
   calls: ServiceCall[];
   refreshCalls: () => Promise<void>;
   closeCall: (id: number) => Promise<void>;
+  /** Open table bills (staff board, pay at the end). */
+  tabs: TableBill[];
+  refreshTabs: () => Promise<void>;
+  closeTab: (id: string, method: PaymentMethod) => Promise<{ ok: true } | { ok: false; error: string }>;
+  reopenTab: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Guest: read a table's shared bill with its code. */
+  fetchTableBill: (id: string, code: string) => Promise<{ ok: true; bill: TableBill } | { ok: false; error: string; status?: number }>;
   /** Guest menu language. */
   lang: MenuLang;
   setLang: (l: MenuLang) => void;
@@ -1222,6 +1254,51 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       refreshCalls();
     }
   }, [refreshCalls]);
+  const [tabs, setTabs] = useState<TableBill[]>([]);
+  const refreshTabs = useCallback(async () => {
+    if (!apiOnlineRef.current || !staffOkRef.current) return;
+    try {
+      const list = await api.listTabsApi(stateRef.current.cafeSlug, staffPinRef.current);
+      setTabs(Array.isArray(list) ? list.map(mapApiTab) : []);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, []);
+  const closeTab = useCallback(async (id: string, method: PaymentMethod) => {
+    if (!apiOnlineRef.current) return { ok: false as const, error: "No connection. Try again in a moment." };
+    try {
+      const t = await api.closeTabApi(stateRef.current.cafeSlug, id, method, staffPinRef.current);
+      const bill = mapApiTab(t);
+      setTabs((list) => list.map((x) => (x.id === id ? bill : x)));
+      refreshOrders();
+      return { ok: true as const };
+    } catch (e) {
+      refreshTabs();
+      return { ok: false as const, error: errMsg(e, "Could not close the bill") };
+    }
+  }, [refreshTabs, refreshOrders]);
+  const reopenTab = useCallback(async (id: string) => {
+    if (!apiOnlineRef.current) return { ok: false as const, error: "No connection. Try again in a moment." };
+    try {
+      const t = await api.reopenTabApi(stateRef.current.cafeSlug, id, staffPinRef.current);
+      const bill = mapApiTab(t);
+      setTabs((list) => list.map((x) => (x.id === id ? bill : x)));
+      refreshOrders();
+      return { ok: true as const };
+    } catch (e) {
+      refreshTabs();
+      return { ok: false as const, error: errMsg(e, "Could not reopen the bill") };
+    }
+  }, [refreshTabs, refreshOrders]);
+  const fetchTableBill = useCallback(async (id: string, code: string) => {
+    try {
+      const t = await api.getTabApi(stateRef.current.cafeSlug, id, { code });
+      return { ok: true as const, bill: mapApiTab(t) };
+    } catch (e: any) {
+      return { ok: false as const, error: errMsg(e, "Could not load the bill"), status: e?.status };
+    }
+  }, []);
+
   const callStaff = useCallback(async (table: string, kind: ServiceCallKind) => {
     if (!apiOnlineRef.current) return { ok: false as const, error: "No connection. Please wave to the staff." };
     try {
@@ -1470,6 +1547,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       calls,
       refreshCalls,
       closeCall,
+      tabs,
+      refreshTabs,
+      closeTab,
+      reopenTab,
+      fetchTableBill,
       lang,
       setLang,
       setCategoryHindi,
@@ -1520,6 +1602,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       calls,
       refreshCalls,
       closeCall,
+      tabs,
+      refreshTabs,
+      closeTab,
+      reopenTab,
+      fetchTableBill,
       lang,
       setLang,
       setCategoryHindi,

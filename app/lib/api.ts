@@ -504,6 +504,37 @@ export function closeCallApi(slug: string, id: number, staffPin: string) {
   });
 }
 
+/** Staff: open table bills, plus ones closed in the last minute (for undo). */
+export function listTabsApi(slug: string, staffPin: string) {
+  return req<any[]>(`/cafes/${encodeURIComponent(slug)}/tabs`, { staffPin });
+}
+
+/** A table's bill. Guests pass the bill code; staff pass their PIN. */
+export function getTabApi(slug: string, id: string, opts: { code?: string; staffPin?: string } = {}) {
+  const q = opts.code ? `?code=${encodeURIComponent(opts.code)}` : "";
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/tabs/${encodeURIComponent(id)}${q}`, {
+    staffPin: opts.staffPin,
+  });
+}
+
+/** Staff: table paid, close the bill. */
+export function closeTabApi(slug: string, id: string, paymentMethod: string, staffPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/tabs/${encodeURIComponent(id)}/close`, {
+    method: "POST",
+    body: JSON.stringify({ paymentMethod }),
+    staffPin,
+  });
+}
+
+/** Staff: undo a close within a minute. */
+export function reopenTabApi(slug: string, id: string, staffPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/tabs/${encodeURIComponent(id)}/reopen`, {
+    method: "POST",
+    body: "{}",
+    staffPin,
+  });
+}
+
 /** Guest cancel (or staff) — status cancelled. Guest must pass confirm code. */
 export function cancelOrderApi(
   slug: string,

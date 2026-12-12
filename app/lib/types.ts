@@ -84,6 +84,8 @@ export interface CafeProfile {
   updatedAt?: number;
   /** Staff accept each new order before the kitchen starts it (on by default). */
   acceptOrders?: boolean;
+  /** Dine-in guests pay once at the end of the visit (one open bill per table). */
+  payAtEnd?: boolean;
   /** GST registration number, printed on the bill. */
   gstin?: string;
   /** FSSAI licence number, shown on the menu and the bill. */
@@ -198,6 +200,32 @@ export interface Order {
   /** When staff took payment, and how. */
   paidAt?: number;
   paymentMethod?: PaymentMethod;
+  /** Set when a dine-in order joined its table's open bill (pay at the end). */
+  tabId?: string;
+  /** Code that lets anyone at the table see the shared bill. Only on the guest's own order. */
+  tabCode?: string;
+}
+
+/** One open bill per table: guests keep ordering and pay once at the end. */
+export interface TableBill {
+  id: string;
+  table: string;
+  /** Only staff see the code. */
+  code?: string;
+  status: "open" | "closed";
+  openedAt: number;
+  closedAt?: number;
+  paymentMethod?: PaymentMethod;
+  invoiceNo?: string;
+  /** Staff can reopen a closed bill until this time. */
+  canUndoUntil?: number;
+  orders: Order[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  /** Orders still new or being made. The bill can close only at 0. */
+  notServed: number;
 }
 
 export type PaymentMethod = "cash" | "upi" | "card";

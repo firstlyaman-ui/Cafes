@@ -170,10 +170,13 @@ export default function Checkout() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <Screen maxWidth={640}>
-        <Text style={styles.k}>Cash checkout</Text>
+        <Text style={styles.k}>Checkout</Text>
         <Text style={styles.h}>PLACE YOUR ORDER</Text>
         <Text style={styles.sub}>
-          {tableLabel(table)} · {cafe.name}. Pay cash at the counter when you pick up.
+          {tableLabel(table)} · {cafe.name}.{" "}
+          {dining === "dine_in" && cafe.payAtEnd === true
+            ? "It goes on your table's bill. Pay once when you're done."
+            : "Pay at the counter when you pick up."}
         </Text>
 
         {!orderingOn ? (

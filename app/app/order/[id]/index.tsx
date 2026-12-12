@@ -97,10 +97,14 @@ export default function OrderStatusScreen() {
   const idx = STEPS.indexOf(order.status);
   const half = Math.round((order.tax / 2) * 100) / 100;
   const statusOn = cafe.guestStatusEnabled === true;
+  // Pay at the end: this order joined the table's open bill, so nothing is due now.
+  const onTab = !!order.tabId;
+  const billHref = order.tabId && order.tabCode ? `/bill/${order.tabId}?code=${order.tabCode}` : "";
   // UPI intent link: the guest's UPI app opens with the cafe, amount and order number filled in.
   // Only on phones (desktop browsers can't open upi://) and only while payment is still due.
-  const upiLink =
-    order.status === "new" && cafe.upiId && cur === "INR" && Platform.OS !== "web"
+  const upiLink = onTab
+    ? ""
+    : order.status === "new" && cafe.upiId && cur === "INR" && Platform.OS !== "web"
       ? upiPayLink(cafe.upiId, cafe.name, order.total, order.id)
       : order.status === "new" && cafe.upiId && cur === "INR" && isPhoneBrowser()
         ? upiPayLink(cafe.upiId, cafe.name, order.total, order.id)
@@ -122,7 +126,7 @@ export default function OrderStatusScreen() {
         </View>
       ) : null}
 
-      {order.status === "new" && order.confirmCode ? (
+      {!onTab && order.status === "new" && order.confirmCode ? (
         <View style={styles.codeBox}>
           <Text style={styles.codeLbl}>Pay at counter · order # + PIN</Text>
           <Text style={styles.code}>{order.confirmCode}</Text>
@@ -156,6 +160,19 @@ export default function OrderStatusScreen() {
 
       {order.status !== "cancelled" ? (
       <>
+      {onTab ? (
+      <View style={styles.card}>
+        <Text style={styles.cardK}>{t(lang, "payAtEnd")}</Text>
+        <Text style={styles.big}>{money(order.total, cur)}</Text>
+        <Text style={styles.pay}>{order.status === "paid" ? t(lang, "billPaid") : t(lang, "onTableBill")}</Text>
+        <Text style={styles.wait}>Estimated wait {waitCopy(order.estimatedWait)}</Text>
+        {billHref ? (
+          <View style={{ marginTop: 12 }}>
+            <Btn label={t(lang, "seeTableBill")} variant="gold" href={billHref as any} />
+          </View>
+        ) : null}
+      </View>
+      ) : (
       <View style={styles.card}>
         <Text style={styles.cardK}>{order.status === "new" ? "Pay at the counter" : "Cash received"}</Text>
         <Text style={styles.big}>{money(order.total, cur)}</Text>
@@ -176,6 +193,7 @@ export default function OrderStatusScreen() {
           </View>
         ) : null}
       </View>
+      )}
 
       <View style={styles.card}>
         {order.items.map((line, i) => (
@@ -285,7 +303,11 @@ export default function OrderStatusScreen() {
             }}
           />
         ) : null}
-        <Btn label="Back to menu" href={`/c/${cafe.slug || "velvet-bean"}/t/${order.table}` as any} variant="outline" />
+        <Btn
+          label={onTab && order.status !== "paid" ? t(lang, "orderMore") : "Back to menu"}
+          href={`/c/${cafe.slug || "velvet-bean"}/t/${order.table}` as any}
+          variant={onTab && order.status !== "paid" ? "gold" : "outline"}
+        />
       </View>
     </Screen>
   );

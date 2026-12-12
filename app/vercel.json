@@ -21,6 +21,10 @@
       "destination": "/order/%5Bid%5D"
     },
     {
+      "source": "/bill/:id",
+      "destination": "/bill/%5Bid%5D"
+    },
+    {
       "source": "/confirmation/:id",
       "destination": "/confirmation/%5Bid%5D"
     },

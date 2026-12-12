@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -50,6 +50,11 @@ export default function Confirmation() {
         <Btn label="Back to menu" href={`/c/${cafe.slug || "velvet-bean"}/t/04` as any} />
       </Screen>
     );
+  }
+
+  // Pay at the end: nothing to show at the counter, the order went on the table's bill.
+  if (order.tabId) {
+    return <Redirect href={`/order/${order.id}${order.confirmCode ? `?confirm=${encodeURIComponent(order.confirmCode)}` : ""}` as any} />;
   }
 
   const confQ = order.confirmCode ? `?confirm=${encodeURIComponent(order.confirmCode)}` : "";

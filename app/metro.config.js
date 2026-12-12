@@ -18,6 +18,7 @@ if (role === "staff") {
     new RegExp(`${escapeRe(appDir)}[/\\\\]t([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]order([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]confirmation([/\\\\]|$)`),
+    new RegExp(`${escapeRe(appDir)}[/\\\\]bill([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]cart\\.tsx$`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]checkout\\.tsx$`),
   );
@@ -28,6 +29,7 @@ if (role === "staff") {
     new RegExp(`${escapeRe(appDir)}[/\\\\]t([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]order([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]confirmation([/\\\\]|$)`),
+    new RegExp(`${escapeRe(appDir)}[/\\\\]bill([/\\\\]|$)`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]cart\\.tsx$`),
     new RegExp(`${escapeRe(appDir)}[/\\\\]checkout\\.tsx$`),
   );
