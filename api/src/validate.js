@@ -82,6 +82,32 @@ const patchCafeSchema = z.object({
   lastCallMinutes: z.union([z.number(), z.string()]).optional(),
   last_call_minutes: z.union([z.number(), z.string()]).optional(),
   // A UPI ID looks like name@bank. Empty string clears it.
+  acceptOrders: z.boolean().optional(),
+  // 15-character GSTIN, e.g. 09AAACH7409R1ZZ. Empty string clears it.
+  gstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((v) => v === "" || /^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$/.test(v), "Enter a 15-character GSTIN")
+    .optional(),
+  // 14-digit FSSAI licence number.
+  fssai: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^[0-9]{14}$/.test(v), "Enter the 14-digit FSSAI licence number")
+    .optional(),
+  reviewUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === "" || /^https:\/\/\S+$/.test(v), "Enter a link that starts with https://")
+    .optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine((v) => v === "" || /^https:\/\/\S+$/.test(v), "Enter a link that starts with https://")
+    .optional(),
   upiId: z
     .string()
     .trim()
@@ -92,6 +118,7 @@ const patchCafeSchema = z.object({
 
 const categorySchema = z.object({
   name: z.string().min(1).optional(),
+  nameHi: z.string().max(120).optional(),
   sort: z.union([z.number(), z.string()]).optional(),
 });
 
@@ -101,6 +128,8 @@ const itemSchema = z.object({
   category_id: z.string().optional(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
+  nameHi: z.string().max(120).optional(),
+  descriptionHi: z.string().max(500).optional(),
   price: z.union([z.number(), z.string()]).optional(),
   prepMinutes: z.union([z.number(), z.string()]).optional(),
   prep_minutes: z.union([z.number(), z.string()]).optional(),
@@ -165,6 +194,8 @@ const patchOrderSchema = z
     status: z.enum(["new", "preparing", "ready", "paid", "cancelled"]).optional(),
     /** Staff only: put the order back to where it was, within a minute of the last change. */
     undo: z.boolean().optional(),
+    /** Staff only: confirm a new order is real before the kitchen starts it. */
+    accept: z.boolean().optional(),
     /** Why it was cancelled (staff); kept on the order. */
     reason: z.string().max(200).optional(),
     confirm: z.string().optional(),
@@ -173,7 +204,7 @@ const patchOrderSchema = z
     /** How the guest paid, recorded when staff take payment (new → preparing). */
     paymentMethod: z.enum(["cash", "upi", "card"]).optional(),
   })
-  .refine((v) => v.undo === true || !!v.status, { message: "status or undo required", path: ["status"] });
+  .refine((v) => v.undo === true || v.accept === true || !!v.status, { message: "status, accept or undo required", path: ["status"] });
 
 const pinBodySchema = z.object({
   pin: z.string().min(1),

@@ -139,6 +139,57 @@ const MIGRATIONS = [
     sqlite: ["ALTER TABLE cafes ADD COLUMN upi_id TEXT"],
     postgres: ["ALTER TABLE cafes ADD COLUMN IF NOT EXISTS upi_id TEXT"],
   },
+  {
+    version: 3,
+    name: "accept step, service calls, Hindi menu, GST and FSSAI details",
+    sqlite: [
+      "ALTER TABLE orders ADD COLUMN accepted_at INTEGER",
+      "ALTER TABLE orders ADD COLUMN accepted_by TEXT DEFAULT ''",
+      "ALTER TABLE cafes ADD COLUMN accept_orders INTEGER DEFAULT 1",
+      "ALTER TABLE cafes ADD COLUMN gstin TEXT",
+      "ALTER TABLE cafes ADD COLUMN fssai TEXT",
+      "ALTER TABLE cafes ADD COLUMN review_url TEXT",
+      "ALTER TABLE cafes ADD COLUMN logo_url TEXT",
+      "ALTER TABLE items ADD COLUMN name_hi TEXT",
+      "ALTER TABLE items ADD COLUMN description_hi TEXT",
+      "ALTER TABLE categories ADD COLUMN name_hi TEXT",
+      `CREATE TABLE IF NOT EXISTS service_calls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cafe_id INTEGER NOT NULL,
+        table_no TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        done_at INTEGER,
+        done_by TEXT DEFAULT ''
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_service_calls_cafe_open ON service_calls(cafe_id, done_at)",
+      // Orders already in the system were never waiting for acceptance.
+      "UPDATE orders SET accepted_at = created_at WHERE accepted_at IS NULL",
+    ],
+    postgres: [
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS accepted_at BIGINT",
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS accepted_by TEXT DEFAULT ''",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS accept_orders INTEGER DEFAULT 1",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS gstin TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS fssai TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS review_url TEXT",
+      "ALTER TABLE cafes ADD COLUMN IF NOT EXISTS logo_url TEXT",
+      "ALTER TABLE items ADD COLUMN IF NOT EXISTS name_hi TEXT",
+      "ALTER TABLE items ADD COLUMN IF NOT EXISTS description_hi TEXT",
+      "ALTER TABLE categories ADD COLUMN IF NOT EXISTS name_hi TEXT",
+      `CREATE TABLE IF NOT EXISTS service_calls (
+        id SERIAL PRIMARY KEY,
+        cafe_id INTEGER NOT NULL,
+        table_no TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        done_at BIGINT,
+        done_by TEXT DEFAULT ''
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_service_calls_cafe_open ON service_calls(cafe_id, done_at)",
+      "UPDATE orders SET accepted_at = created_at WHERE accepted_at IS NULL",
+    ],
+  },
 ];
 
 function orderItemArgs(r) {

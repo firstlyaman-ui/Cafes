@@ -3,9 +3,10 @@
 const { getDb } = require("../db");
 const { runMigrations, orderItemArgs, ORDER_ITEM_INSERT } = require("../migrations");
 const { linesToOrderItems, toMinor } = require("../money");
+const { addSharedMethods } = require("./shared");
 
 /** Order columns that a status change may set besides the status itself. */
-const STATUS_EXTRA_COLS = ["paid_at", "payment_method", "paid_by", "ready_at", "closed_at", "cancelled_at"];
+const STATUS_EXTRA_COLS = ["paid_at", "payment_method", "paid_by", "ready_at", "closed_at", "cancelled_at", "accepted_at", "accepted_by"];
 
 class SqliteStore {
   constructor(db) {
@@ -473,7 +474,10 @@ async function createSqliteStore() {
     all: async (sql, args = []) => db.prepare(sql).all(...args),
     run: async (sql, args = []) => db.prepare(sql).run(...args),
   });
-  return new SqliteStore(db);
+  return addSharedMethods(new SqliteStore(db), {
+    all: async (sql, args = []) => db.prepare(sql).all(...args),
+    run: async (sql, args = []) => Number(db.prepare(sql).run(...args)?.changes || 0),
+  });
 }
 
 module.exports = { SqliteStore, createSqliteStore };

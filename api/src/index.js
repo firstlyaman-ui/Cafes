@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const { getStore } = require("./store");
+const { CALL_KINDS } = require("./store/shared");
 const { seed, resetCafe } = require("./seed");
 const { sendError, fromZod } = require("./errors");
 const {
@@ -115,13 +116,19 @@ function mapCafe(row) {
         ? null
         : Number(row.last_call_ends_at),
     upiId: row.upi_id || "",
+    acceptOrders: row.accept_orders === undefined || row.accept_orders === null ? true : !!Number(row.accept_orders),
+    gstin: row.gstin || "",
+    fssai: row.fssai || "",
+    reviewUrl: row.review_url || "",
+    logoUrl: row.logo_url || "",
     updatedAt: row.updated_at === undefined || row.updated_at === null ? 0 : Number(row.updated_at),
     createdAt: row.created_at,
   };
 }
 
 function mapCategory(row) {
-  return { id: row.id, name: row.name, sort: row.sort };
+  if (!row) return null;
+  return { id: row.id, name: row.name, nameHi: row.name_hi || "", sort: row.sort };
 }
 
 /** What the item costs the cafe: owner views only, never in the guest menu. */
@@ -140,6 +147,8 @@ function mapItem(row, { withCost = false } = {}) {
     categoryId: row.category_id,
     name: row.name,
     description: row.description || "",
+    nameHi: row.name_hi || "",
+    descriptionHi: row.description_hi || "",
     price: row.price,
     prepMinutes: row.prep_minutes,
     tags,
@@ -200,6 +209,8 @@ function mapOrder(row) {
     readyAt: Number(row.ready_at) || 0,
     closedAt: Number(row.closed_at) || 0,
     cancelledAt: Number(row.cancelled_at) || 0,
+    // 0 while the order waits for staff to accept it.
+    acceptedAt: Number(row.accepted_at) || 0,
   };
 }
 
@@ -666,6 +677,15 @@ async function createApp() {
       else if (b.ordering_enabled !== undefined) orderingEnabled = Number(b.ordering_enabled) ? 1 : 0;
 
       if (b.upiId !== undefined) await store.setCafeUpi(cafe.id, String(b.upiId).trim());
+      {
+        const extras = {};
+        if (b.acceptOrders !== undefined) extras.accept_orders = b.acceptOrders ? 1 : 0;
+        if (b.gstin !== undefined) extras.gstin = b.gstin || null;
+        if (b.fssai !== undefined) extras.fssai = b.fssai || null;
+        if (b.reviewUrl !== undefined) extras.review_url = b.reviewUrl || null;
+        if (b.logoUrl !== undefined) extras.logo_url = b.logoUrl || null;
+        await store.setCafeExtras(cafe.id, extras);
+      }
       const updated = await store.updateCafe(cafe.id, {
         name: b.name !== undefined ? String(b.name) : null,
         tagline: b.tagline !== undefined ? String(b.tagline) : null,
@@ -958,10 +978,10 @@ async function createApp() {
       const name = (parsed.data.name || "New category").trim();
       const sort = (await store.maxCategorySort(cafe.id)) + 1;
       const id = nid("cat");
-      const cat = await store.createCategory({ id, cafe_id: cafe.id, name, sort });
+      await store.createCategory({ id, cafe_id: cafe.id, name, sort });
+      if (parsed.data.nameHi !== undefined) await store.setHindi("categories", id, cafe.id, { name_hi: parsed.data.nameHi });
       await store.touchCafe(cafe.id);
-      res.status(201).json(cat);
-      await store.touchCafe(cafe.id);
+      res.status(201).json(mapCategory(await store.getCategory(id, cafe.id)));
     })
   );
 
@@ -972,10 +992,12 @@ async function createApp() {
       if (!cafe) return;
       const parsed = categorySchema.safeParse(req.body || {});
       if (!parsed.success) return fromZod(res, parsed.error);
-      const updated = await store.updateCategory(req.params.id, cafe.id, parsed.data);
+      const { nameHi, ...rest } = parsed.data;
+      const updated = await store.updateCategory(req.params.id, cafe.id, rest);
       if (!updated) return sendError(res, 404, "CATEGORY_NOT_FOUND", "Category not found");
+      if (nameHi !== undefined) await store.setHindi("categories", updated.id, cafe.id, { name_hi: nameHi });
       await store.touchCafe(cafe.id);
-      res.json(updated);
+      res.json(mapCategory(await store.getCategory(updated.id, cafe.id)));
     })
   );
 
@@ -1016,7 +1038,8 @@ async function createApp() {
       if (!(b.name || "").toString().trim()) return sendError(res, 400, "VALIDATION_ERROR", "name required");
       const cat = await store.getCategory(categoryId, cafe.id);
       if (!cat) return sendError(res, 400, "INVALID_CATEGORY", "Invalid category");
-      const id = b.id || nid("item");
+      // Ids are always made here, never taken from the browser.
+      const id = nid("item");
       const available = b.available === false || b.available === 0 ? 0 : 1;
       const resolved = resolveItemModifiersAndFlags(b, null, cafe);
       const row = await store.createItem({
@@ -1038,8 +1061,11 @@ async function createApp() {
         available,
         cost: parseCost(b.cost) ?? null,
       });
+      if (b.nameHi !== undefined || b.descriptionHi !== undefined) {
+        await store.setHindi("items", id, cafe.id, { name_hi: b.nameHi, description_hi: b.descriptionHi });
+      }
       await store.touchCafe(cafe.id);
-      res.status(201).json(mapItem(row, { withCost: true }));
+      res.status(201).json(mapItem((await store.getItem(id, cafe.id)) || row, { withCost: true }));
     })
   );
 
@@ -1090,8 +1116,14 @@ async function createApp() {
         available,
         cost: parseCost(b.cost),
       });
+      {
+        const hi = {};
+        if (b.nameHi !== undefined) hi.name_hi = b.nameHi;
+        if (b.descriptionHi !== undefined) hi.description_hi = b.descriptionHi;
+        await store.setHindi("items", row.id, cafe.id, hi);
+      }
       await store.touchCafe(cafe.id);
-      res.json(mapItem(updated, { withCost: true }));
+      res.json(mapItem((await store.getItem(row.id, cafe.id)) || updated, { withCost: true }));
     })
   );
 
@@ -1244,6 +1276,8 @@ async function createApp() {
         }
         throw e;
       }
+      const acceptOn = cafe.accept_orders === undefined || cafe.accept_orders === null ? true : !!Number(cafe.accept_orders);
+      if (!acceptOn) row = (await store.acceptOrder(row.id, cafe.id, "auto", now)) || row;
       res.status(201).json(mapOrder(row));
     })
   );
@@ -1307,6 +1341,19 @@ async function createApp() {
         return res.json(mapOrder(updated));
       }
 
+      // Accept: staff confirm a new order is real before the kitchen starts it.
+      if (body.accept) {
+        if (!okStaff) {
+          if (hasStaffCreds) return sendError(res, staff.status, staff.code, staff.message);
+          return sendError(res, 401, "INVALID_STAFF_PIN", "Staff sign-in required");
+        }
+        if (Number(row.accepted_at)) return res.json(mapOrder(row));
+        if (current !== "new") return orderChanged(res);
+        const accepted = await store.acceptOrder(row.id, cafe.id, staff.role || "staff", now);
+        if (!accepted) return orderChanged(res);
+        return res.json(mapOrder(accepted));
+      }
+
       const next = body.status;
       if (next === current) return res.json(mapOrder(row));
       if (current === "cancelled" || current === "paid") {
@@ -1354,6 +1401,11 @@ async function createApp() {
       }
       // Skipping a step (e.g. new straight to ready) still records that payment was taken.
       const stamps = {};
+      // Moving a new order on also accepts it.
+      if (!Number(row.accepted_at)) {
+        stamps.accepted_at = now;
+        stamps.accepted_by = staff.role || "staff";
+      }
       for (const s of STATUS_ORDER.slice(STATUS_ORDER.indexOf(current) + 1, STATUS_ORDER.indexOf(next) + 1)) {
         Object.assign(stamps, statusStamps(s, now, { paymentMethod: body.paymentMethod, by: staff.role || "staff" }));
       }
@@ -1413,6 +1465,61 @@ async function createApp() {
       if (c === "locked") return sendError(res, 403, "CONFIRM_LOCKED", "Too many wrong codes. Please ask staff.");
       if (c !== "ok") return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide ?confirm= code or staff sign-in");
       res.json(mapOrder(row));
+    })
+  );
+
+  function mapCall(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      table: String(row.table_no || ""),
+      kind: row.kind === "bill" ? "bill" : "waiter",
+      createdAt: Number(row.created_at) || 0,
+      doneAt: Number(row.done_at) || 0,
+    };
+  }
+
+  /** A guest at a table asks for a waiter or the bill. Repeats while one is open return that one. */
+  app.post(
+    "/cafes/:slug/calls",
+    (req, res, next) => rateLimitOrders(req, res, next),
+    wrap(async (req, res) => {
+      const cafe = await store.getCafeBySlug(req.params.slug);
+      if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
+      const kind = String(req.body?.kind || "");
+      if (!CALL_KINDS.includes(kind)) return sendError(res, 400, "VALIDATION_ERROR", "kind must be waiter or bill");
+      const n = Number(String(req.body?.table || "").replace(/\D/g, ""));
+      const tables = Math.max(1, Number(cafe.table_count) || 8);
+      if (!Number.isInteger(n) || n < 1 || n > Math.max(tables, 99)) {
+        return sendError(res, 400, "VALIDATION_ERROR", "Choose your table number");
+      }
+      const tableNo = String(n).padStart(2, "0");
+      const { call, created } = await store.openServiceCall(cafe.id, tableNo, kind, Date.now());
+      res.status(created ? 201 : 200).json(mapCall(call));
+    })
+  );
+
+  /** Staff: open calls from tables, oldest first. */
+  app.get(
+    "/cafes/:slug/calls",
+    wrap(async (req, res) => {
+      const cafe = await requireStaff(store, req, res, req.params.slug);
+      if (!cafe) return;
+      res.set("Cache-Control", "no-store");
+      res.json((await store.listServiceCalls(cafe.id, { openOnly: true })).map(mapCall));
+    })
+  );
+
+  /** Staff: mark a call handled. */
+  app.patch(
+    "/cafes/:slug/calls/:id",
+    wrap(async (req, res) => {
+      const cafe = await requireStaff(store, req, res, req.params.slug);
+      if (!cafe) return;
+      const row = await store.getServiceCall(req.params.id, cafe.id);
+      if (!row) return sendError(res, 404, "CALL_NOT_FOUND", "Call not found");
+      if (Number(row.done_at)) return res.json(mapCall(row));
+      res.json(mapCall(await store.closeServiceCall(row.id, cafe.id, "staff", Date.now())));
     })
   );
 
