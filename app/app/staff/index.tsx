@@ -1,30 +1,77 @@
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { confirmOnce } from "@/lib/confirm";
 import { LoginGate } from "@/components/LoginGate";
 import { ActionStrip, SwipePager } from "@/components/SwipePager";
 import { openExternal, ownerSetupUrl } from "@/lib/appRole";
-import { Btn, Chip, Loading, Screen } from "@/components/ui";
+import { Btn, Chip, Field, Loading, Screen } from "@/components/ui";
+import { changeDue, daySummary, parseCash, prepProgress, quickTenders } from "@/lib/kitchen";
+import { printReceiptText } from "@/lib/print";
+import { playCashTaken, playNewOrder, unlockSound } from "@/lib/sound";
 import { money, nextStatus, nextStatusLabel, statusLabel, tableLabel, timeAgo } from "@/lib/format";
-import { diningLabel } from "@/lib/share";
+import { buildReceiptText, diningLabel } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { hapticMedium, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { Order, OrderStatus } from "@/lib/types";
+import type { CafeProfile, Order, OrderStatus } from "@/lib/types";
 
 const FILTERS: (OrderStatus | "all")[] = ["all", "new", "preparing", "ready", "paid", "cancelled"];
 const OPEN: OrderStatus[] = ["new", "preparing", "ready"];
 
+/** Prep timer bar: green while on time, red once past the estimated wait. */
+function PrepBar({ order, now }: { order: Order; now: number }) {
+  const p = prepProgress(order, now);
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={styles.barTrack}>
+        <View style={[styles.barFill, { width: `${Math.round(p.ratio * 100)}%`, backgroundColor: p.late ? colors.danger : colors.ready }]} />
+      </View>
+      <Text style={[styles.barTxt, p.late && { color: colors.danger }]}>
+        {Math.floor(p.elapsedMin)} of {p.targetMin} min{p.late ? " · running late" : ""}
+      </Text>
+    </View>
+  );
+}
+
+/** Cash counter for a new ticket: type or tap what the guest handed over, see the change. */
+function CashCounter({ total, currency }: { total: number; currency: string }) {
+  const [given, setGiven] = useState("");
+  const tendered = parseCash(given);
+  const diff = changeDue(total, tendered);
+  return (
+    <View style={styles.cashBox}>
+      <Text style={styles.dueLbl}>CASH COUNTER</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {quickTenders(total, currency).map((v) => (
+          <Pressable key={v} onPress={() => setGiven(String(v))} style={styles.tender} accessibilityRole="button" accessibilityLabel={`Guest gave ${money(v, currency)}`}>
+            <Text style={styles.tenderTxt}>{money(v, currency)}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Field placeholder="Cash given" keyboardType="decimal-pad" value={given} onChangeText={setGiven} />
+      {given ? (
+        <Text style={[styles.changeTxt, diff < 0 && { color: colors.danger }]}>
+          {diff >= 0 ? `Change to give: ${money(diff, currency)}` : `Still short: ${money(-diff, currency)}`}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function Ticket({
   order,
+  cafe,
   currency,
+  now,
   onAdvance,
   onReject,
 }: {
   order: Order;
+  cafe: CafeProfile;
   currency: string;
+  now: number;
   onAdvance: (id: string, s: OrderStatus) => void;
   onReject: (id: string) => void;
 }) {
@@ -57,20 +104,34 @@ function Ticket({
         </Text>
       ))}
       {order.notes ? <Text style={styles.notes}>Note: {order.notes}</Text> : null}
+      {order.status === "preparing" ? <PrepBar order={order} now={now} /> : null}
       <View style={styles.dueRow}>
         <Text style={styles.dueLbl}>{due ? "CASH DUE" : order.status === "cancelled" ? "CANCELLED" : "CASH TAKEN"}</Text>
         <Text style={styles.dueAmt}>{money(order.total, currency)}</Text>
       </View>
+      {due ? <CashCounter total={order.total} currency={currency} /> : null}
       {nxt ? (
         <Btn
           label={primary || "Advance"}
           onPress={() => {
             confirmOnce(primary || "Confirm", "Are you sure?", () => {
               void hapticMedium();
+              if (order.status === "new") playCashTaken();
               onAdvance(order.id, nxt);
             });
           }}
           variant={order.status === "new" ? "gold" : "dark"}
+        />
+      ) : null}
+      {Platform.OS === "web" && order.status !== "new" && order.status !== "cancelled" ? (
+        <Btn
+          label="Print receipt"
+          variant="outline"
+          onPress={() => {
+            if (!printReceiptText(`Receipt ${order.id}`, buildReceiptText(cafe, order))) {
+              window.alert("Allow pop-ups for this site to print receipts.");
+            }
+          }}
         />
       ) : null}
       {OPEN.includes(order.status) ? (
@@ -108,6 +169,27 @@ export default function Staff() {
   } = useStore();
   const [filter, setFilter] = useState<OrderStatus | "all">("all");
   const [picked, setPicked] = useState(String(params.slug || cafeSlug || "velvet-bean"));
+  const [now, setNow] = useState(() => Date.now());
+  const [soundOn, setSoundOn] = useState(true);
+  const seenNew = useRef<Set<string> | null>(null);
+
+  // Re-render prep timers every 15 s.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Chime when a new ticket appears (not for the ones already there on load).
+  useEffect(() => {
+    const ids = orders.filter((o) => o.status === "new").map((o) => o.id);
+    if (seenNew.current === null) {
+      seenNew.current = new Set(ids);
+      return;
+    }
+    const fresh = ids.some((id) => !seenNew.current!.has(id));
+    ids.forEach((id) => seenNew.current!.add(id));
+    if (fresh && soundOn && staffOk) playNewOrder();
+  }, [orders, soundOn, staffOk]);
 
   useFocusEffect(
     useCallback(() => {
@@ -141,6 +223,7 @@ export default function Staff() {
   const cur = cafe.currency || "USD";
   const due = orders.filter((o) => o.status === "new").reduce((n, o) => n + o.total, 0);
   const slug = cafe.slug || cafeSlug || picked;
+  const today = useMemo(() => daySummary(orders, now), [orders, now]);
 
   if (!ready) return <Loading />;
   if (!staffOk) {
@@ -174,6 +257,14 @@ export default function Staff() {
         </View>
         <ActionStrip>
           <Btn label="QR sheet" href="/staff/qr" variant="gold" />
+          <Btn
+            label={soundOn ? "Sound on" : "Sound off"}
+            variant="outline"
+            onPress={() => {
+              unlockSound();
+              setSoundOn((v) => !v);
+            }}
+          />
           <Btn label="Owner" onPress={() => openExternal(ownerSetupUrl(slug))} variant="outline" />
           <Btn label="Sign out" onPress={() => setStaffOk(false)} variant="outline" />
         </ActionStrip>
@@ -181,7 +272,7 @@ export default function Staff() {
 
       <View style={styles.card}>
         <Text style={styles.section}>This café</Text>
-        <Text style={styles.swipeHint}>Swipe · Café · Cash due · PIN hint</Text>
+        <Text style={styles.swipeHint}>Swipe · Café · Today · Cash due · PIN hint</Text>
         <SwipePager
           accessibilityPrefix="Staff café"
           minHeight={110}
@@ -194,6 +285,25 @@ export default function Staff() {
                   <Text style={styles.carouselKicker}>Café</Text>
                   <Text style={styles.carouselTitle}>{cafe.name}</Text>
                   <Text style={styles.carouselMeta}>{slug} · {apiOnline ? "Live API" : "Offline"}</Text>
+                </>
+              ),
+            },
+            {
+              key: "today",
+              label: "Today",
+              content: (
+                <>
+                  <Text style={styles.carouselKicker}>Today</Text>
+                  <Text style={styles.carouselTitle}>{money(today.revenue, cur)}</Text>
+                  <Text style={styles.carouselMeta}>
+                    {today.orders} order{today.orders === 1 ? "" : "s"} · avg {money(today.average, cur)} · {today.open} open
+                    {today.cancelled ? ` · ${today.cancelled} cancelled` : ""}
+                  </Text>
+                  {today.topItem ? (
+                    <Text style={styles.carouselMeta}>
+                      Best seller: {today.topItem.name} ({today.topItem.qty})
+                    </Text>
+                  ) : null}
                 </>
               ),
             },
@@ -257,7 +367,9 @@ export default function Staff() {
                   <Ticket
                     key={o.id}
                     order={o}
+                    cafe={cafe}
                     currency={cur}
+                    now={now}
                     onAdvance={(id, s) => void setOrderStatus(id, s)}
                     onReject={(id) => void rejectOrder(id)}
                   />
@@ -324,6 +436,13 @@ const styles = StyleSheet.create({
   dueLbl: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.muted },
   dueAmt: { fontWeight: "800", fontSize: 16, color: colors.ink },
   empty: { color: colors.muted, fontSize: 13, marginTop: 8 },
+  barTrack: { height: 6, backgroundColor: colors.wash, borderRadius: 3, overflow: "hidden" },
+  barFill: { height: 6, borderRadius: 3 },
+  barTxt: { fontSize: 11, fontWeight: "700", color: colors.muted },
+  cashBox: { gap: 8, borderTopWidth: 1, borderColor: colors.line, paddingTop: 8 },
+  tender: { borderWidth: 1, borderColor: colors.ink, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: colors.white },
+  tenderTxt: { fontWeight: "800", fontSize: 12, color: colors.ink },
+  changeTxt: { fontWeight: "800", fontSize: 14, color: colors.ready },
   card: {
     backgroundColor: colors.white,
     borderWidth,

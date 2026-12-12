@@ -106,13 +106,23 @@ Owner and staff PIN for seeded demos (Velvet Bean / Spice Lane / Himalayan Beans
 - Menu search; QR ordering pause from owner
 - Custom tax name + rate per café (Nepal VAT 13%, India GST 5% with optional CGST/SGST split, US Tax 8%); WhatsApp share on receipt
 - Owner menu: photo URL + preview; per-item customisations (milk options, extra shot, custom groups) with live guest options
+- Staff: prep timer bar on preparing tickets, cash counter with change due, printable receipts (web), new-order chime with on/off, "Today" sales summary slide
+- Owner: scan a paper menu photo with AI into draft items, tick and add (needs `GEMINI_API_KEY` on the API)
+
+## Merged from
+
+This repo is now the single home for the café projects:
+
+- **cafe-** (Google AI Studio prototype, React + Vite + Firebase): its kitchen timers, cash counter, receipts, sales summary, order chime and AI menu scanner were rebuilt here on CafeQred's own API and screens. Firebase and the client-side Gemini key were not carried over; the AI call now runs on the API so the key stays secret.
+- **cafeqr-qr-kit** (TypeScript QR URL + SVG toolkit): moved to `packages/qr-kit/` with its own `package.json` and tests.
 
 ## Layout
 
 ```
 CafeQred/
-  api/          Express API + SQLite
-  app/          Expo Router app
+  api/              Express API + SQLite / Postgres
+  app/              Expo Router app (customer, staff, owner builds)
+  packages/qr-kit/  QR URL + SVG toolkit and CLI
   README.md
   .gitignore
 ```
@@ -166,6 +176,8 @@ Demo paths (customer): `/c/velvet-bean/t/04`, `/c/spice-lane/t/03`, `/c/himalaya
 | web apps | `EXPO_PUBLIC_STAFF_URL` | `https://cafeqred-staff.vercel.app` (legacy cafeqr-staff alias) |
 | web apps | `EXPO_PUBLIC_OWNER_URL` | `https://cafeqred-owner.vercel.app` (legacy cafeqr-owner alias) |
 | `cafeqred-api` | `DATABASE_URL` | Durable Postgres (recommended) |
+| `cafeqred-api` | `GEMINI_API_KEY` | Optional. Turns on the owner's AI menu scanner (`POST /cafes/:slug/menu/scan`); without it the endpoint answers 503 |
+| `cafeqred-api` | `GEMINI_MODEL` | Optional comma list of models to try (default `gemini-2.5-flash,gemini-2.0-flash`) |
 | `cafeqred-api` | `CORS_ORIGINS` | Allowlist (cafeqred / cafeqred-owner / cafeqred-staff / cafeqr-five + localhost); wildcard also allows `cafeqr*.vercel.app` |
 
 

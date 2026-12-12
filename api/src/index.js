@@ -15,6 +15,7 @@ const {
   credentialsSchema,
 } = require("./validate");
 const { safeEqualStr, validateNewPin, createRateLimiter } = require("./security");
+const { scanMenuImage } = require("./menuScan");
 const { hashPassword, verifyPassword, defaultCredsForSlug } = require("./auth");
 const {
   defaultSurcharges,
@@ -299,6 +300,10 @@ const rateLimitOrders = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ORDER_RATE_LIMIT || 30),
 });
+const rateLimitScan = createRateLimiter({
+  windowMs: 60_000,
+  max: Number(process.env.SCAN_RATE_LIMIT || 6),
+});
 const rateLimitPin = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.PIN_RATE_LIMIT || 20),
@@ -339,6 +344,8 @@ async function createApp() {
     })
   );
   app.use(securityHeaders);
+  // Menu photos are bigger than normal JSON bodies; only that route gets the higher limit.
+  app.use("/cafes/:slug/menu/scan", express.json({ limit: "5mb" }));
   app.use(express.json({ limit: "2mb" }));
 
   app.get(
@@ -365,7 +372,7 @@ async function createApp() {
       ok: true,
       service: "cafeqred-api",
       health: "/health",
-      docs: "GET /health · GET /version · GET /cafes · GET /cafes/:slug",
+      docs: "GET /health · GET /version · GET /cafes · GET /cafes/:slug · POST /cafes/:slug/menu/scan (owner)",
     });
   });
 
@@ -709,6 +716,19 @@ async function createApp() {
         staffUser: cafe.staff_user || "",
         // never return password hashes
       });
+    })
+  );
+
+  // AI menu photo scanner (owner only). Returns draft items; saves nothing.
+  app.post(
+    "/cafes/:slug/menu/scan",
+    (req, res, next) => rateLimitScan(req, res, next),
+    wrap(async (req, res) => {
+      const cafe = await requireOwner(store, req, res, req.params.slug);
+      if (!cafe) return;
+      const r = await scanMenuImage(req.body || {});
+      if (!r.ok) return sendError(res, r.status, r.code, r.message);
+      res.json({ items: r.items, model: r.model });
     })
   );
 
