@@ -8,6 +8,7 @@ import type { StoreResult } from "@/lib/store";
 import { emptyItem } from "@/lib/store";
 import { colors } from "@/lib/theme";
 import type { MenuCategory, MenuItem } from "@/lib/types";
+import { Check } from "@/components/Icon";
 
 const MAX_SIDE = 1600;
 
@@ -152,7 +153,7 @@ export function MenuScanner({
               accessibilityRole="checkbox"
               accessibilityState={{ checked: !!keep[i] }}
             >
-              <View style={[styles.box, keep[i] && styles.boxOn]}>{keep[i] ? <Text style={styles.tick}>✓</Text> : null}</View>
+              <View style={[styles.box, keep[i] && styles.boxOn]}>{keep[i] ? <Check size={14} color={colors.white} strokeWidth={3} /> : null}</View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{d.name}</Text>
                 <Text style={styles.muted}>

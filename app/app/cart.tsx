@@ -6,6 +6,7 @@ import { Btn, Empty, Screen } from "@/components/ui";
 import { cartTotals, lineUnitPrice, money, optionBlurb, tableLabel, taxLabel } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { colors, type } from "@/lib/theme";
+import { ArrowLeft, Minus, Plus } from "@/components/Icon";
 
 export default function Cart() {
   const { cart, items, cafe, cartTable, setQty, removeLine } = useStore();
@@ -16,7 +17,7 @@ export default function Cart() {
   return (
     <Screen>
       <Pressable onPress={() => router.back()} style={styles.back}>
-        <Text style={styles.backT}>← Menu</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><ArrowLeft size={16} color={colors.ink} strokeWidth={2.25} /><Text style={styles.backT}>Menu</Text></View>
       </Pressable>
       <Text style={[type.kicker, { color: colors.muted }]}>{tableLabel(table)} · {cafe.name}</Text>
       <Text style={[type.title, { marginTop: 8 }]}>Your tray</Text>
@@ -40,11 +41,11 @@ export default function Cart() {
                 </View>
                 <View style={styles.qty}>
                   <Pressable onPress={() => setQty(line.lineId, line.qty - 1)} style={styles.qbtn} accessibilityLabel="Decrease quantity">
-                    <Text style={styles.qT}>−</Text>
+                    <Minus size={18} color={colors.ink} strokeWidth={2.25} />
                   </Pressable>
                   <Text style={styles.qN}>{line.qty}</Text>
                   <Pressable onPress={() => setQty(line.lineId, line.qty + 1)} style={styles.qbtn} accessibilityLabel="Increase quantity">
-                    <Text style={styles.qT}>+</Text>
+                    <Plus size={18} color={colors.ink} strokeWidth={2.25} />
                   </Pressable>
                 </View>
                 <Pressable onPress={() => removeLine(line.lineId)} style={styles.rm} accessibilityLabel={`Remove ${item.name}`}>

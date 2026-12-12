@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BrandMark, Kicker } from "@/components/ui";
 import { hapticError, hapticLight, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius } from "@/lib/theme";
+import { Delete } from "@/components/Icon";
 
 export function PinGate({
   title,
@@ -72,7 +73,7 @@ export function PinGate({
             <View key="pad-blank" style={styles.key} />
           ) : (
             <Pressable key={k} onPress={() => void tap(k)} style={styles.keyBtn} accessibilityLabel={k === "⌫" ? "Delete" : k}>
-              <Text style={styles.keyTxt}>{k}</Text>
+              {k === "⌫" ? <Delete size={22} color={colors.ink} strokeWidth={2} /> : <Text style={styles.keyTxt}>{k}</Text>}
             </Pressable>
           ),
         )}

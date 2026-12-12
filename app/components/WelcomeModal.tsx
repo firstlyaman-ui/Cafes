@@ -8,6 +8,7 @@ import { staffBoardUrl, openExternal } from "@/lib/appRole";
 import { GOOGLE_CLIENT_ID, googleMapsUrl, signInWithGoogle } from "@/lib/google";
 import { useStore } from "@/lib/store";
 import { colors, shadow, type } from "@/lib/theme";
+import { Phone } from "@/components/Icon";
 
 /** Full-screen welcome / login — shown before the menu on first visit to a table. */
 export function WelcomeModal({
@@ -90,7 +91,7 @@ export function WelcomeModal({
           ) : null}
 
           <View style={styles.phoneRow}>
-            <Text style={styles.phoneIcon}>☎</Text>
+            <Phone size={16} color={colors.muted} strokeWidth={2} style={{ marginRight: 8 }} />
             <TextInput
               value={phone}
               onChangeText={setPhone}

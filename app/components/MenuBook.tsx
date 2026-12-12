@@ -21,6 +21,7 @@ import { itemHasOptions } from "@/lib/modifiers";
 import { useStore } from "@/lib/store";
 import { colors, fonts } from "@/lib/theme";
 import type { CartLine, MenuItem } from "@/lib/types";
+import { ChevronLeft, ChevronRight, List, X } from "@/components/Icon";
 
 /** Serif face for the printed-menu feel; falls back to the system font. */
 const SERIF = fonts.serif;
@@ -368,13 +369,13 @@ export function MenuBook({
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={[styles.top, { width: pageW }]}>
           <Pressable onPress={onClose} style={styles.topBtn} accessibilityRole="button" accessibilityLabel="Close menu book">
-            <Text style={styles.topBtnTxt}>✕</Text>
+            <X size={22} color={colors.ink} strokeWidth={2} />
           </Pressable>
           <Text style={styles.topTitle} numberOfLines={1}>
             {cafe.name}
           </Text>
           <Pressable onPress={() => goTo(0)} style={styles.topBtn} accessibilityRole="button" accessibilityLabel="Contents">
-            <Text style={styles.topBtnTxt}>☰</Text>
+            <List size={22} color={colors.ink} strokeWidth={2} />
           </Pressable>
         </View>
 
@@ -405,7 +406,7 @@ export function MenuBook({
             accessibilityRole="button"
             accessibilityLabel="Previous page"
           >
-            <Text style={styles.arrowTxt}>‹</Text>
+            <ChevronLeft size={24} color={colors.ink} strokeWidth={2} />
           </Pressable>
           <View style={{ flex: 1, alignItems: "center" }}>
             <Text style={styles.pageName} numberOfLines={1}>
@@ -429,7 +430,7 @@ export function MenuBook({
             accessibilityRole="button"
             accessibilityLabel="Next page"
           >
-            <Text style={styles.arrowTxt}>›</Text>
+            <ChevronRight size={24} color={colors.ink} strokeWidth={2} />
           </Pressable>
         </View>
 

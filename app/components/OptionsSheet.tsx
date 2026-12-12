@@ -17,6 +17,7 @@ import {
 import { borderWidth, colors, radius, type } from "@/lib/theme";
 import type { MenuItem, ModifierSelection } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { X } from "@/components/Icon";
 
 export type AddOpts = {
   milk?: string;
@@ -95,7 +96,7 @@ function Inner({
       <View>
         <Photo uri={item.image} height={220}>
           <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.close}>
-            <Text style={styles.closeX}>✕</Text>
+            <X size={16} color={colors.white} strokeWidth={2.5} />
           </Pressable>
           <View style={[styles.prep, { backgroundColor: accent }]}>
             <Text style={styles.prepTxt}>EST. PREP: {item.prepMinutes} MINS</Text>

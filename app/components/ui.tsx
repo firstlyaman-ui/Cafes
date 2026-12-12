@@ -22,6 +22,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { borderWidth, colors, radius, shadow, type } from "@/lib/theme";
+import { Minus, Plus } from "@/components/Icon";
 
 export function Screen({
   children,
@@ -310,7 +311,7 @@ export function Stepper({
   return (
     <View style={styles.stepper}>
       <Pressable onPress={onDec} accessibilityRole="button" accessibilityLabel="Decrease" style={styles.stepBtn}>
-        <Text style={styles.stepGlyph}>−</Text>
+        <Minus size={16} color={colors.ink} strokeWidth={2.25} />
       </Pressable>
       <View style={styles.stepMid}>
         <Text style={styles.stepQty}>{qty}</Text>
@@ -321,7 +322,7 @@ export function Stepper({
         accessibilityLabel="Increase"
         style={[styles.stepBtn, styles.stepPlus]}
       >
-        <Text style={styles.stepGlyph}>+</Text>
+        <Plus size={16} color={colors.ink} strokeWidth={2.25} />
       </Pressable>
     </View>
   );

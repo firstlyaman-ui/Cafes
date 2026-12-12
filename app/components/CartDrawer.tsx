@@ -7,6 +7,7 @@ import { cartTotals, lineUnitPrice, money, optionBlurb, taxLabel, waitCopy } fro
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
 import { borderWidth, colors, radius } from "@/lib/theme";
+import { ShoppingBag, X } from "@/components/Icon";
 
 export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: () => void; table?: string }) {
   const { cart, items, cafe, cartTable, setQty } = useStore();
@@ -23,7 +24,7 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
         <View style={[styles.drawer, { width: drawerW }]}>
           <View style={styles.head}>
             <View style={[styles.bagIcon, { backgroundColor: accent }]}>
-              <Text style={{ fontSize: 16 }}>👜</Text>
+              <ShoppingBag size={18} color={colors.white} strokeWidth={2} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.headTitle}>YOUR ORDER BAG</Text>
@@ -32,7 +33,7 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
               </Text>
             </View>
             <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.x}>
-              <Text style={{ color: colors.white, fontWeight: "800" }}>✕</Text>
+              <X size={18} color={colors.white} strokeWidth={2.25} />
             </Pressable>
           </View>
 
