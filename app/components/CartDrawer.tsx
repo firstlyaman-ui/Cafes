@@ -6,11 +6,11 @@ import { BagLines } from "@/components/BagLines";
 import { cartTotals, money, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
-import { borderWidth, colors, radius } from "@/lib/theme";
-import { ShoppingBag, X } from "@/components/Icon";
+import { colors, fonts } from "@/lib/theme";
+import { X } from "@/components/Icon";
 
 export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: () => void; table?: string }) {
-  const { cart, items, cafe, cartTable, setQty } = useStore();
+  const { cart, items, cafe, cartTable } = useStore();
   const cur = cafe.currency || "USD";
   const { width } = useWindowDimensions();
   const drawerW = Math.min(420, width);
@@ -18,33 +18,24 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
   const accent = cafe.accentColor || colors.gold;
 
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.bak}>
-        <Pressable style={styles.dim} onPress={onClose} accessibilityLabel="Close bag" />
-        <View style={[styles.drawer, { width: drawerW }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close your order" />
+        <View style={[styles.sheet, { width: drawerW }]}>
+          <View style={styles.grip} />
           <View style={styles.head}>
-            <View style={[styles.bagIcon, { backgroundColor: accent }]}>
-              <ShoppingBag size={18} color={colors.white} strokeWidth={2} />
-            </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headTitle}>YOUR ORDER BAG</Text>
-              <Text style={[styles.headSub, { color: accent }]}>
-                {totals.count} ITEM{totals.count === 1 ? "" : "S"} SELECTED
+              <Text style={styles.headTitle}>Your order</Text>
+              <Text style={styles.headSub}>
+                {totals.count} item{totals.count === 1 ? "" : "s"} · ready in about {waitCopy(totals.wait)}
               </Text>
             </View>
             <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.x}>
-              <X size={18} color={colors.white} strokeWidth={2.25} />
+              <X size={20} color={colors.ink} strokeWidth={2.25} />
             </Pressable>
           </View>
 
-          <View style={styles.prepBar}>
-            <Text style={styles.prepLbl}>EST. ORDER PREP TIME</Text>
-            <View style={[styles.prepBadge, { backgroundColor: accent }]}>
-              <Text style={styles.prepBadgeTxt}>~{waitCopy(totals.wait).toUpperCase()}</Text>
-            </View>
-          </View>
-
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14, gap: 10 }}>
+          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8, gap: 10 }}>
             <BagLines />
           </ScrollView>
 
@@ -56,13 +47,12 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
               router.push({ pathname: "/checkout", params: { table: t, slug: cafe.slug } } as any);
             }}
             disabled={!cart.length}
-            style={[styles.cta, !cart.length && { opacity: 0.4 }]}
-            accessibilityLabel="Checkout"
+            style={[styles.cta, { backgroundColor: accent }, !cart.length && { opacity: 0.4 }]}
+            accessibilityRole="button"
+            accessibilityLabel={`Place order, ${money(totals.total, cur)}`}
           >
-            <Text style={styles.ctaTxt}>CHECKOUT</Text>
-            <Text style={[styles.ctaPrice, { color: accent }]}>
-              {money(totals.total, cur)}  ›
-            </Text>
+            <Text style={styles.ctaTxt}>Place order</Text>
+            <Text style={styles.ctaPrice}>{money(totals.total, cur)}  ›</Text>
           </Pressable>
         </View>
       </View>
@@ -71,49 +61,28 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
 }
 
 const styles = StyleSheet.create({
-  bak: { flex: 1, flexDirection: "row", justifyContent: "flex-end" },
-  dim: { flex: 1, backgroundColor: colors.overlay },
-  drawer: {
-    backgroundColor: colors.bg,
-    borderLeftWidth: 1,
-    borderColor: colors.ink,
-    height: "100%",
+  bak: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: colors.overlay },
+  sheet: {
+    backgroundColor: colors.paper,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    maxHeight: "88%" as any,
+    paddingBottom: 6,
   },
-  head: {
-    backgroundColor: colors.ink,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 16,
-  },
-  bagIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headTitle: { color: colors.white, fontSize: 16, fontWeight: "800", letterSpacing: 1.4 },
-  headSub: { fontSize: 11, fontWeight: "800", letterSpacing: 1.4, marginTop: 4 },
-  x: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  prepBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderColor: colors.ink,
-    backgroundColor: colors.white,
-  },
-  prepLbl: { fontSize: 11, fontWeight: "800", letterSpacing: 1.2, color: colors.ink },
-  prepBadge: { paddingHorizontal: 10, paddingVertical: 4, borderWidth, borderColor: colors.ink },
-  prepBadgeTxt: { fontSize: 11, fontWeight: "800", color: colors.ink },
+  grip: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginTop: 8 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
+  headTitle: { fontFamily: fonts.serif, color: colors.ink, fontSize: 22, fontWeight: "600" },
+  headSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  x: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.wash },
   cta: {
     margin: 14,
     minHeight: 52,
-    backgroundColor: colors.ink,
+    borderRadius: 26,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    borderWidth,
-    borderColor: colors.ink,
+    paddingHorizontal: 20,
   },
-  ctaTxt: { color: colors.white, fontSize: 13, fontWeight: "800", letterSpacing: 1.6 },
-  ctaPrice: { fontSize: 16, fontWeight: "800" },
+  ctaTxt: { color: colors.white, fontSize: 16, fontWeight: "800" },
+  ctaPrice: { color: colors.white, fontSize: 16, fontWeight: "800" },
 });

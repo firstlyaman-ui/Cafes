@@ -97,16 +97,22 @@ export default function Landing() {
             style={[styles.step, shadow.card]}
           >
             <Text style={styles.num}>{s.n}</Text>
-            <Text style={styles.stepTitle}>{s.title.toUpperCase()}</Text>
+            <Text style={styles.stepTitle}>{s.title}</Text>
             <Text style={styles.stepBody}>{s.body}</Text>
           </MotionView>
         ))}
       </View>
 
       <MotionView entering={softFade(520)} style={styles.note}>
-        <Text style={styles.noteBody}>
-          Guest: /c/[slug]/t/[table] · Staff & Owner apps are separate URLs · Demo PIN 1234
-        </Text>
+        <Text style={styles.noteTitle}>Run your cafe</Text>
+        <View style={styles.noteRow}>
+          <View style={{ flex: 1, minWidth: 160 }}>
+            <Btn label="Staff screen" href={"/staff" as any} variant="outline" />
+          </View>
+          <View style={{ flex: 1, minWidth: 160 }}>
+            <Btn label="Owner setup" href={"/owner" as any} variant="outline" />
+          </View>
+        </View>
       </MotionView>
     </Screen>
   );
@@ -129,8 +135,9 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 260,
     backgroundColor: colors.white,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.ink,
+    borderColor: colors.line,
     padding: 18,
     gap: 8,
   },
@@ -138,11 +145,14 @@ const styles = StyleSheet.create({
   stepTitle: { fontSize: 16, fontWeight: "800", letterSpacing: 0.8, color: colors.ink },
   stepBody: { fontSize: 14, lineHeight: 21, color: colors.muted },
   note: {
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.ink,
-    backgroundColor: colors.goldSoft,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
     padding: 18,
     marginBottom: 24,
+    gap: 12,
   },
-  noteBody: { fontSize: 14, lineHeight: 21, color: colors.ink },
+  noteTitle: { fontSize: 16, fontWeight: "800", color: colors.ink },
+  noteRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
 });

@@ -14,7 +14,8 @@ import {
   togglePicked,
   type PickedOptions,
 } from "@/lib/modifiers";
-import { borderWidth, colors, radius, type } from "@/lib/theme";
+import { colors, fonts } from "@/lib/theme";
+import { itemDescription, itemName } from "@/lib/i18n";
 import type { MenuItem, ModifierSelection } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { X } from "@/components/Icon";
@@ -63,7 +64,7 @@ function Inner({
   onAdd: (opts: AddOpts, qty: number) => void;
   edit?: EditLine;
 }) {
-  const { cafe } = useStore();
+  const { cafe, lang } = useStore();
   const cur = cafe?.currency || "USD";
   const mods = useMemo(
     () =>
@@ -96,19 +97,19 @@ function Inner({
       <View>
         <Photo uri={item.image} height={220}>
           <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.close}>
-            <X size={16} color={colors.white} strokeWidth={2.5} />
+            <X size={18} color={colors.ink} strokeWidth={2.25} />
           </Pressable>
-          <View style={[styles.prep, { backgroundColor: accent }]}>
-            <Text style={styles.prepTxt}>EST. PREP: {item.prepMinutes} MINS</Text>
+          <View style={styles.prep}>
+            <Text style={styles.prepTxt}>~{item.prepMinutes} min</Text>
           </View>
         </Photo>
       </View>
       <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={styles.body}>
         <View style={styles.titleRow}>
-          <Text style={styles.name}>{item.name.toUpperCase()}</Text>
+          <Text style={styles.name}>{itemName(item, lang)}</Text>
           <Text style={styles.price}>{money(item.price, cur)}</Text>
         </View>
-        <Text style={styles.desc}>{item.description}</Text>
+        {itemDescription(item, lang) ? <Text style={styles.desc}>{itemDescription(item, lang)}</Text> : null}
 
         {mods.map((g) => (
           <View key={g.id} style={{ marginTop: 18 }}>
@@ -123,7 +124,7 @@ function Inner({
                   <Pressable
                     key={o.id}
                     onPress={() => setPicked((prev) => togglePicked(mods, prev, g.id, o.id))}
-                    style={[styles.opt, on && { backgroundColor: colors.ink }]}
+                    style={[styles.opt, on && { backgroundColor: accent, borderColor: accent }]}
                     accessibilityRole={(g.max ?? 1) > 1 ? "checkbox" : "radio"}
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={`${o.name}${o.price ? `, plus ${money(o.price, cur)}` : ""}`}
@@ -161,13 +162,13 @@ function Inner({
               qty,
             );
           }}
-          style={[styles.addOrder, missing ? { opacity: 0.5 } : null]}
+          style={[styles.addOrder, { backgroundColor: accent }, missing ? { opacity: 0.5 } : null]}
           accessibilityRole="button"
           accessibilityLabel={missing || (edit ? "Save changes" : "Add to order")}
           accessibilityState={{ disabled: !!missing }}
         >
-          <Text style={styles.addOrderTxt}>{missing ? missing.toUpperCase() : edit ? "SAVE CHANGES" : "ADD TO ORDER"}</Text>
-          <View style={[styles.priceInset, { backgroundColor: accent }]}>
+          <Text style={styles.addOrderTxt} numberOfLines={1}>{missing ? missing : edit ? "Save changes" : "Add to order"}</Text>
+          <View style={styles.priceInset}>
             <Text style={styles.priceInsetTxt}>{money(total, cur)}</Text>
           </View>
         </Pressable>
@@ -204,103 +205,76 @@ export function OptionsSheet({
 }
 
 const styles = StyleSheet.create({
-  bak: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 16,
-  },
-  center: { width: "100%", maxWidth: 460 },
+  // A sheet that rises from the bottom on phones and sits centred on wider screens.
+  bak: { flex: 1, backgroundColor: colors.overlay, justifyContent: "flex-end", alignItems: "center" },
+  center: { width: "100%", maxWidth: 520 },
   sheet: {
-    backgroundColor: colors.bg,
-    borderWidth,
-    borderColor: colors.line,
-    borderRadius: radius,
+    backgroundColor: colors.paper,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     overflow: "hidden",
+    maxHeight: "92%" as any,
   },
   close: {
     position: "absolute",
     top: 12,
     right: 12,
-    width: 32,
-    height: 32,
-    backgroundColor: colors.ink,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.92)",
     alignItems: "center",
     justifyContent: "center",
   },
-  closeX: { color: colors.white, fontSize: 14, fontWeight: "800" },
+  closeX: { color: colors.ink, fontSize: 14, fontWeight: "800" },
   prep: {
     position: "absolute",
     left: 12,
     bottom: 12,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderWidth,
-    borderColor: colors.ink,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.92)",
   },
-  prepTxt: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    color: colors.ink,
-  },
-  body: { padding: 18, paddingBottom: 8 },
+  prepTxt: { fontSize: 12, fontWeight: "700", color: colors.ink },
+  body: { padding: 20, paddingBottom: 8 },
   titleRow: { flexDirection: "row", justifyContent: "space-between", gap: 12, alignItems: "flex-start" },
-  name: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "800",
-    letterSpacing: 0.6,
-    color: colors.ink,
-  },
-  price: { fontSize: 18, fontWeight: "800", color: colors.ink },
-  desc: { marginTop: 8, ...type.body, color: colors.ink },
-  lbl: {
-    fontSize: 11,
-    letterSpacing: 1.6,
-    fontWeight: "800",
-    textTransform: "uppercase",
-    color: colors.muted,
-    marginBottom: 8,
-  },
+  name: { flex: 1, fontFamily: fonts.serif, fontSize: 22, lineHeight: 28, fontWeight: "600", color: colors.ink },
+  price: { fontFamily: fonts.serif, fontSize: 20, fontWeight: "600", color: colors.ink },
+  desc: { marginTop: 8, fontFamily: fonts.serif, fontStyle: "italic", fontSize: 15, lineHeight: 22, color: colors.muted },
+  lbl: { fontSize: 13, fontWeight: "700", color: colors.ink, marginBottom: 8 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   opt: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderWidth,
-    borderColor: colors.ink,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
     justifyContent: "center",
     backgroundColor: colors.white,
   },
-  optT: { fontSize: 13, fontWeight: "700", color: colors.ink },
+  optT: { fontSize: 14, fontWeight: "600", color: colors.ink },
   foot: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     padding: 14,
-    borderTopWidth: 1,
-    borderColor: colors.ink,
-    backgroundColor: colors.bg,
+    paddingBottom: 18,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    backgroundColor: colors.paper,
   },
   addOrder: {
     flex: 1,
-    minHeight: 48,
-    backgroundColor: colors.ink,
+    minHeight: 50,
+    borderRadius: 25,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingLeft: 14,
+    paddingLeft: 18,
     paddingRight: 6,
-    borderWidth,
-    borderColor: colors.ink,
   },
-  addOrderTxt: {
-    color: colors.white,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1.6,
-  },
-  priceInset: { paddingHorizontal: 10, paddingVertical: 8, minWidth: 70, alignItems: "center" },
-  priceInsetTxt: { fontWeight: "800", color: colors.ink, fontSize: 13 },
+  addOrderTxt: { flexShrink: 1, color: colors.white, fontSize: 15, fontWeight: "800" },
+  priceInset: { paddingHorizontal: 12, paddingVertical: 8, minWidth: 70, alignItems: "center", borderRadius: 20, backgroundColor: "rgba(255,255,255,0.22)" },
+  priceInsetTxt: { fontWeight: "800", color: colors.white, fontSize: 14 },
 });

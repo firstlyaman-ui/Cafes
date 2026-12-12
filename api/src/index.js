@@ -1099,7 +1099,10 @@ async function createApp() {
         cafe.last_call_ends_at === undefined || cafe.last_call_ends_at === null || cafe.last_call_ends_at === ""
           ? null
           : Number(cafe.last_call_ends_at);
-      if (lastCallOn && endsAt && endsAt <= Date.now()) {
+      // A last call closes ordering only until the next day (10 hours after it ends),
+      // so one left on overnight doesn't keep the cafe closed. The app uses the same rule.
+      const LAST_CALL_HOLD_MS = 10 * 60 * 60 * 1000;
+      if (lastCallOn && endsAt && endsAt <= Date.now() && Date.now() - endsAt < LAST_CALL_HOLD_MS) {
         const msg =
           (cafe.last_call_message && String(cafe.last_call_message).trim()) ||
           "Last call — kitchen is closed for new orders";
