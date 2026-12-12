@@ -603,14 +603,16 @@ class PostgresStore {
     return normalizeOrder(rows[0] || null);
   }
 
-  async setOrderStatus(id, cafeId, fields) {
+  /** Compare-and-set: with expectStatus, only writes if the order is still in that status; returns null if it moved. */
+  async setOrderStatus(id, cafeId, fields, expectStatus) {
     const extra = STATUS_EXTRA_COLS.filter((c) => Object.prototype.hasOwnProperty.call(fields, c));
-    await this.query(
+    const guard = expectStatus === undefined ? "" : " AND status = ?";
+    const result = await this.query(
       pgSql(
         `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?${extra
           .map((c) => `, ${c} = ?`)
           .join("")}
-         WHERE id = ? AND cafe_id = ?`
+         WHERE id = ? AND cafe_id = ?${guard}`
       ),
       [
         fields.status,
@@ -622,8 +624,10 @@ class PostgresStore {
         ...extra.map((c) => (fields[c] === undefined ? null : fields[c])),
         id,
         cafeId,
+        ...(expectStatus === undefined ? [] : [expectStatus]),
       ]
     );
+    if (expectStatus !== undefined && result && Number(result.rowCount) === 0) return null;
     return this.getOrder(id, cafeId);
   }
 

@@ -1260,6 +1260,11 @@ async function createApp() {
     return tries >= CONFIRM_MAX_TRIES ? "locked" : "bad";
   }
 
+  /** Two people tapped at once: the first tap won, this one changes nothing. */
+  function orderChanged(res) {
+    return sendError(res, 409, "ORDER_CHANGED", "Someone just updated this order. Refresh to see where it is.");
+  }
+
   app.patch(
     "/cafes/:slug/orders/:id",
     wrap(async (req, res) => {
@@ -1297,7 +1302,8 @@ async function createApp() {
           cancelled_by: prev === "cancelled" ? row.cancelled_by : "",
           updated_at: now,
           ...clearStamps(current),
-        });
+        }, current);
+        if (!updated) return orderChanged(res);
         return res.json(mapOrder(updated));
       }
 
@@ -1333,7 +1339,8 @@ async function createApp() {
           cancelled_by: by,
           updated_at: now,
           ...statusStamps("cancelled", now),
-        });
+        }, current);
+        if (!updated) return orderChanged(res);
         return res.json(mapOrder(updated));
       }
 
@@ -1358,7 +1365,8 @@ async function createApp() {
         cancelled_by: "",
         updated_at: now,
         ...stamps,
-      });
+      }, current);
+      if (!updated) return orderChanged(res);
       res.json(mapOrder(updated));
     })
   );
@@ -1382,7 +1390,7 @@ async function createApp() {
           cancelled_by: "staff",
           updated_at: now,
           ...statusStamps("cancelled", now),
-        });
+        }, current);
       }
       res.json({ ok: true, kept: true });
     })

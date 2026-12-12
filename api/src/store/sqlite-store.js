@@ -333,14 +333,16 @@ class SqliteStore {
   }
 
   /** Update status and its bookkeeping in one write. */
-  async setOrderStatus(id, cafeId, fields) {
+  /** Compare-and-set: with expectStatus, only writes if the order is still in that status; returns null if it moved. */
+  async setOrderStatus(id, cafeId, fields, expectStatus) {
     const extra = STATUS_EXTRA_COLS.filter((c) => Object.prototype.hasOwnProperty.call(fields, c));
-    this.db
+    const guard = expectStatus === undefined ? "" : " AND status = ?";
+    const info = this.db
       .prepare(
         `UPDATE orders SET status = ?, prev_status = ?, status_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ?${extra
           .map((c) => `, ${c} = ?`)
           .join("")}
-         WHERE id = ? AND cafe_id = ?`
+         WHERE id = ? AND cafe_id = ?${guard}`
       )
       .run(
         fields.status,
@@ -351,8 +353,10 @@ class SqliteStore {
         fields.updated_at,
         ...extra.map((c) => (fields[c] === undefined ? null : fields[c])),
         id,
-        cafeId
+        cafeId,
+        ...(expectStatus === undefined ? [] : [expectStatus])
       );
+    if (expectStatus !== undefined && info && Number(info.changes) === 0) return null;
     return this.getOrder(id, cafeId);
   }
 
