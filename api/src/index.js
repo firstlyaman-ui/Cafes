@@ -520,7 +520,10 @@ async function createApp() {
   if (cachedApp) return cachedApp;
   const store = await getStore();
   await seed();
-  await hashPlainPins(store);
+  // Rewriting saved PINs would lock staff out if the site is rolled back to an
+  // older version, so it only runs once HASH_PLAIN_PINS=1 is set. PINs typed in
+  // are checked either way, and any new PIN is saved hashed.
+  if (process.env.HASH_PLAIN_PINS === "1") await hashPlainPins(store);
 
   const app = express();
   const origins = parseCorsOrigins();
