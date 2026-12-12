@@ -771,6 +771,9 @@ class PostgresStore {
   }
 }
 
+// Any fixed number works; it only has to be the same for every copy of the server.
+const MIGRATION_LOCK_ID = 74210931;
+
 async function createPostgresStore(connectionString) {
   const pool = new Pool({
     connectionString,
@@ -783,13 +786,25 @@ async function createPostgresStore(connectionString) {
     connectionTimeoutMillis: 10000,
   });
   const store = new PostgresStore(pool);
-  await store.migrate();
-  await runMigrations({
-    dialect: "postgres",
-    exec: (sql) => store.query(sql),
-    all: async (sql, args = []) => (await store.query(pgSql(sql), args)).rows,
-    run: (sql, args = []) => store.query(pgSql(sql), args),
-  });
+  // Several server copies can start at once on Vercel. A database lock makes
+  // them set up the tables one at a time, so no change or backfill runs twice.
+  const lockClient = await pool.connect();
+  try {
+    await lockClient.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_ID]);
+    await store.migrate();
+    await runMigrations({
+      dialect: "postgres",
+      exec: (sql) => store.query(sql),
+      all: async (sql, args = []) => (await store.query(pgSql(sql), args)).rows,
+      run: (sql, args = []) => store.query(pgSql(sql), args),
+    });
+  } finally {
+    try {
+      await lockClient.query("SELECT pg_advisory_unlock($1)", [MIGRATION_LOCK_ID]);
+    } finally {
+      lockClient.release();
+    }
+  }
   console.log("[db] postgres @ DATABASE_URL");
   return addSharedMethods(store, {
     all: async (sql, args = []) => (await store.query(pgSql(sql), args)).rows,

@@ -58,6 +58,10 @@ async function getStore() {
     console.log("[db] no DATABASE_URL — using SQLite adapter (local/dev)");
     return createSqliteStore();
   })();
+  // A failed start is not kept, so the next request tries again.
+  storePromise.catch(() => {
+    storePromise = null;
+  });
   return storePromise;
 }
 
