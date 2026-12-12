@@ -2,25 +2,32 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { BagLines } from "@/components/BagLines";
+import { GuestScreen, guestStyles, MainBtn, Paper, PaperHead, SumRow } from "@/components/GuestPage";
+import { Check } from "@/components/Icon";
 import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
 import { PairingSuggestion } from "@/components/PairingSuggestion";
-import { Btn, Field, Loading, Screen } from "@/components/ui";
+import { MENU } from "@/components/RealMenu";
+import { Loading } from "@/components/ui";
 import * as api from "@/lib/api";
-import { cartTotals, gstHalfLabel, happyHourOn, isGstSplit, lineUnitPrice, money, optionBlurb, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { saveGuestOrder } from "@/lib/guestOrders";
+import { cartTotals, gstHalfLabel, happyHourOn, isGstSplit, lineUnitPrice, money, padTable, tableLabel, taxLabel, waitCopy } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
-import { borderWidth, colors, radius } from "@/lib/theme";
+import { colors } from "@/lib/theme";
 import type { DiningOption } from "@/lib/types";
 
 export default function Checkout() {
   const params = useLocalSearchParams<{ table?: string; slug?: string }>();
-  const { cart, items, cafe, guest, cartTable, ready, placeOrder, cafeSlug, apiOnline } = useStore();
+  const { cart, items, cafe, guest, cartTable, ready, placeOrder, cafeSlug, apiOnline, lang } = useStore();
   const table = padTable(String(params.table || cartTable || "04"));
   const [name, setName] = useState(guest.name);
   const [phone, setPhone] = useState(guest.phone);
   const [notes, setNotes] = useState("");
   // Off until the guest ticks it themselves (DPDP Act: consent must be a clear, separate choice).
   const [offers, setOffers] = useState(false);
+  const [showCode, setShowCode] = useState(false);
   const [dining, setDining] = useState<DiningOption>("dine_in");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +71,7 @@ export default function Checkout() {
       .catch((e) => {
         setPromo(null);
         setPromoMsg(e?.message || "That code no longer applies");
+        setShowCode(true);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base.subtotal]);
@@ -129,14 +137,26 @@ export default function Checkout() {
 
   if (!ready) return <Loading />;
 
+  const slug = cafe.slug || String(params.slug || cafeSlug || "velvet-bean");
+  const menuHref = `/c/${slug}/t/${table}`;
+  const accent = cafe.accentColor || colors.gold;
+  const onBill = dining === "dine_in" && cafe.payAtEnd === true;
+  const howToPay = onBill
+    ? t(lang, "goesOnBill")
+    : dining === "takeaway"
+      ? t(lang, "payWhenPickup")
+      : cafe.cashOnly
+        ? t(lang, "cashOnlyNote")
+        : t(lang, "payBeforeKitchen");
+
   const submit = async () => {
     if (!canOrder) {
-      setErr(callEnded ? (cafe.lastCallMessage || "Last call ended — kitchen closed for new orders") : "Ordering paused — please call staff.");
+      setErr(callEnded ? cafe.lastCallMessage || t(lang, "orderingClosed") : t(lang, "orderingPaused"));
       void hapticError();
       return;
     }
     if (!cart.length) {
-      setErr("Your bag is empty.");
+      setErr(t(lang, "bagEmpty"));
       return;
     }
     setBusy(true);
@@ -153,301 +173,234 @@ export default function Checkout() {
         useReward: useReward && !!stamps?.rewardReady,
       });
       if (!order) {
-        setErr("Could not place order. Check your connection and try again.");
+        setErr(t(lang, "orderFailed"));
         void hapticError();
         return;
       }
       void hapticSuccess();
+      void saveGuestOrder({
+        id: order.id,
+        confirm: order.confirmCode || "",
+        slug,
+        table: order.table || table,
+        tabId: order.tabId,
+        tabCode: order.tabCode,
+      });
       router.replace(`/order/${order.id}?confirm=${encodeURIComponent(order.confirmCode || "")}` as any);
     } catch (e: any) {
-      setErr(e?.message || "Could not place order. Check your connection and try again.");
+      setErr(e?.message || t(lang, "orderFailed"));
       void hapticError();
     } finally {
       setBusy(false);
     }
   };
 
+  const discountLabel = useReward
+    ? t(lang, "freeItem")
+    : happyWins
+      ? `Happy hour ${cafe.happyHour?.percent}%`
+      : `${t(lang, "offers")} ${promo?.code || ""}`;
+
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <Screen maxWidth={640}>
-        <Text style={styles.k}>Checkout</Text>
-        <Text style={styles.h}>PLACE YOUR ORDER</Text>
-        <Text style={styles.sub}>
-          {tableLabel(table)} · {cafe.name}.{" "}
-          {dining === "dine_in" && cafe.payAtEnd === true
-            ? "It goes on your table's bill. Pay once when you're done."
-            : "Pay at the counter when you pick up."}
-        </Text>
-
-        {!orderingOn ? (
-          <View style={styles.pause}>
-            <Text style={styles.pauseTxt}>Ordering paused — please call staff</Text>
+      <GuestScreen
+        title={t(lang, "yourOrder")}
+        kicker={`${cafe.name} · ${lang === "hi" ? `${t(lang, "table")} ${Number(table)}` : tableLabel(table)}`}
+        backLabel={t(lang, "backToMenu")}
+        backHref={menuHref}
+        footer={
+          <View style={{ gap: 6 }}>
+            {err ? <Text style={styles.err} accessibilityLiveRegion="polite">{err}</Text> : null}
+            <MainBtn
+              label={`${onBill ? t(lang, "sendToKitchen") : t(lang, "placeOrder")} · ${money(totals.total, cur)}`}
+              sub={howToPay}
+              accent={accent}
+              onPress={submit}
+              busy={busy}
+              disabled={!cart.length || !canOrder}
+            />
           </View>
-        ) : null}
-        <LastCallBanner
-          enabled={cafe.lastCallEnabled}
-          message={cafe.lastCallMessage}
-          endsAt={cafe.lastCallEndsAt}
-          compact
-        />
+        }
+      >
+        {!orderingOn ? <Text style={styles.pause}>{t(lang, "orderingPaused")}</Text> : null}
+        <LastCallBanner enabled={cafe.lastCallEnabled} message={cafe.lastCallMessage} endsAt={cafe.lastCallEndsAt} compact />
 
-        <View style={styles.card}>
-          <Text style={styles.lbl}>Dining option</Text>
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            {(
-              [
-                { id: "dine_in" as const, label: "Dine in" },
-                { id: "takeaway" as const, label: "Takeaway" },
-              ] as const
-            ).map((opt) => (
+        {/* 1. What they're ordering, editable right here. */}
+        <Paper>
+          {cart.length ? <BagLines hideSum /> : <Text style={guestStyles.muted}>{t(lang, "bagEmpty")}</Text>}
+          <Pressable onPress={() => router.replace(menuHref as any)} style={styles.addMore} accessibilityRole="button">
+            <Text style={[styles.addMoreTxt, { color: accent }]}>+ {t(lang, "addMore")}</Text>
+          </Pressable>
+        </Paper>
+
+        <PairingSuggestion table={cartTable || table} subtotal={totals.subtotal} />
+
+        {/* 2. Dine in or takeaway. */}
+        <View style={styles.seg} accessibilityRole="radiogroup">
+          {(["dine_in", "takeaway"] as const).map((id) => {
+            const on = dining === id;
+            return (
               <Pressable
-                key={opt.id}
-                onPress={() => setDining(opt.id)}
-                style={[styles.chip, dining === opt.id && styles.chipOn]}
+                key={id}
+                onPress={() => setDining(id)}
+                style={[styles.segBtn, on && { backgroundColor: colors.ink }]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
               >
-                <Text style={[styles.chipTxt, dining === opt.id && styles.chipTxtOn]}>{opt.label}</Text>
+                <Text style={[styles.segTxt, on && { color: colors.white }]}>{t(lang, id === "dine_in" ? "dineIn" : "takeaway")}</Text>
               </Pressable>
-            ))}
+            );
+          })}
+        </View>
+
+        {/* 3. Optional details, kept short. */}
+        <Paper>
+          <PaperHead>{t(lang, "yourDetails")}</PaperHead>
+          <View>
+            <Text style={guestStyles.label}>{t(lang, "name")}</Text>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder={t(lang, "namePh")}
+              placeholderTextColor={colors.faint}
+              style={guestStyles.input}
+              autoComplete="name"
+              accessibilityLabel={t(lang, "name")}
+            />
           </View>
-          <Field label="Table" value={tableLabel(table)} editable={false} />
-          <Field label="Name" value={name} onChangeText={setName} placeholder="Guest name (optional)" />
-          <Field
-            label="Mobile"
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="Optional, for order updates"
-            keyboardType="phone-pad"
-          />
-          <Text style={styles.consent}>
-            Your number is used only for this order. {cafe.name || "The cafe"} won't share it.
-          </Text>
-          {phone.replace(/\D/g, "").length >= 10 ? (
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: offers }}
-              onPress={() => setOffers((v) => !v)}
-              style={styles.tickRow}
-            >
-              <View style={[styles.tickBox, offers && styles.tickBoxOn]}>
-                {offers ? <Text style={styles.tickMark}>✓</Text> : null}
-              </View>
-              <Text style={styles.tickTxt}>Send me offers from {cafe.name || "this cafe"} on WhatsApp. I can stop anytime.</Text>
-            </Pressable>
+          <View>
+            <Text style={guestStyles.label}>{t(lang, "mobile")}</Text>
+            <TextInput
+              value={phone}
+              onChangeText={setPhone}
+              placeholder={t(lang, "mobilePh")}
+              placeholderTextColor={colors.faint}
+              style={guestStyles.input}
+              keyboardType="phone-pad"
+              autoComplete="tel"
+              accessibilityLabel={t(lang, "mobile")}
+            />
+            <Text style={[guestStyles.muted, { marginTop: 6 }]}>{t(lang, "mobileNote")}</Text>
+          </View>
+          {phoneDigits.length >= 10 ? (
+            <Tick checked={offers} onPress={() => setOffers((v) => !v)} label={t(lang, "whatsappOffers")} />
           ) : null}
           {stampsOn && stamps ? (
             <View style={styles.stampBox}>
-              <Text style={styles.stampTxt}>
-                {stamps.rewardReady
-                  ? "You've earned a free item."
-                  : `${stamps.stamps} of ${stamps.goal} stamps. Each paid order adds one.`}
+              <Text style={guestStyles.body}>
+                {stamps.rewardReady ? t(lang, "freeEarned") : `${stamps.stamps} / ${stamps.goal} ${t(lang, "stampsOf")}`}
               </Text>
               {stamps.rewardReady ? (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: useReward }}
+                <Tick
+                  checked={useReward}
                   onPress={() => {
                     setUseReward((v) => !v);
                     setPromo(null);
                   }}
-                  style={styles.tickRow}
-                >
-                  <View style={[styles.tickBox, useReward && styles.tickBoxOn]}>
-                    {useReward ? <Text style={styles.tickMark}>✓</Text> : null}
-                  </View>
-                  <Text style={styles.tickTxt}>Use it on this order (the lowest-priced item is free)</Text>
-                </Pressable>
+                  label={t(lang, "useFreeItem")}
+                />
               ) : null}
             </View>
           ) : null}
-          {apiOnline && !useReward ? (
-            <View>
-              <Text style={styles.codeLbl}>Offer code</Text>
-              <View style={styles.codeRow}>
-                <TextInput
-                  value={codeInput}
-                  onChangeText={(t) => {
-                    setCodeInput(t);
-                    setPromoMsg("");
-                  }}
-                  placeholder="e.g. INSTA10"
-                  autoCapitalize="characters"
-                  accessibilityLabel="Offer code"
-                  style={styles.codeInput}
-                  onSubmitEditing={applyCode}
-                />
-                <Btn label={checking ? "Checking" : "Apply"} variant="outline" onPress={applyCode} disabled={checking || !codeInput.trim()} />
-              </View>
-              {promo && !happyWins ? <Text style={styles.codeOk}>{promo.label} applied</Text> : null}
-              {promo && happyWins ? <Text style={styles.codeErr}>Happy hour saves you more, so the code isn't needed now.</Text> : null}
-              {promoMsg ? <Text style={styles.codeErr}>{promoMsg}</Text> : null}
-            </View>
-          ) : null}
-          <Field
-            label="Notes for the kitchen"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Allergies, extra hot, no foam…"
-            multiline
-            style={{ minHeight: 88, textAlignVertical: "top", paddingTop: 12 }}
-          />
-        </View>
-
-        <View style={styles.card}>
-          {cart.map((line) => {
-            const item = items.find((i) => i.id === line.itemId);
-            if (!item) return null;
-            const extra = optionBlurb({ milk: line.milk, extraShot: line.extraShot, selections: line.selections, item }, undefined, cafe);
-            return (
-              <View key={line.lineId} style={styles.row}>
-                <Text style={styles.lineTxt}>
-                  {line.qty}× {item.name.toUpperCase()}
-                  {extra ? `\n${extra}` : ""}
-                </Text>
-                <Text style={styles.lineAmt}>{money(lineUnitPrice(item, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, undefined, cafe) * line.qty, cur)}</Text>
-              </View>
-            );
-          })}
-          {!cart.length ? <Text style={{ color: colors.muted }}>Bag is empty — add something from the menu.</Text> : null}
-          <View style={styles.rule} />
-          <View style={styles.row}>
-            <Text style={styles.muted}>Subtotal</Text>
-            <Text>{money(totals.subtotal, cur)}</Text>
+          <View>
+            <Text style={guestStyles.label}>{t(lang, "kitchenNote")}</Text>
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              placeholder={t(lang, "kitchenNotePh")}
+              placeholderTextColor={colors.faint}
+              style={[guestStyles.input, { minHeight: 70, paddingTop: 12, textAlignVertical: "top" }]}
+              multiline
+              accessibilityLabel={t(lang, "kitchenNote")}
+            />
           </View>
-          {totals.discount > 0 ? (
-            <View style={styles.row}>
-              <Text style={styles.save}>{useReward ? "Free item" : happyWins ? `Happy hour ${cafe.happyHour?.percent}% off` : `Offer ${promo?.code || ""}`}</Text>
-              <Text style={styles.save}>-{money(totals.discount, cur)}</Text>
-            </View>
+          {apiOnline && !useReward ? (
+            showCode || promo ? (
+              <View>
+                <Text style={guestStyles.label}>{t(lang, "offerCode")}</Text>
+                <View style={styles.codeRow}>
+                  <TextInput
+                    value={codeInput}
+                    onChangeText={(v) => {
+                      setCodeInput(v);
+                      setPromoMsg("");
+                    }}
+                    placeholder="INSTA10"
+                    placeholderTextColor={colors.faint}
+                    autoCapitalize="characters"
+                    accessibilityLabel={t(lang, "offerCode")}
+                    style={[guestStyles.input, { flex: 1 }]}
+                    onSubmitEditing={applyCode}
+                  />
+                  <Pressable
+                    onPress={applyCode}
+                    disabled={checking || !codeInput.trim()}
+                    style={[styles.applyBtn, (checking || !codeInput.trim()) && { opacity: 0.45 }]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.applyTxt}>{checking ? t(lang, "checking") : t(lang, "apply")}</Text>
+                  </Pressable>
+                </View>
+                {promo && !happyWins ? <Text style={styles.ok}>{promo.label} {t(lang, "applied")}</Text> : null}
+                {promo && happyWins ? <Text style={guestStyles.muted}>{t(lang, "happyBetter")}</Text> : null}
+                {promoMsg ? <Text style={styles.err}>{promoMsg}</Text> : null}
+              </View>
+            ) : (
+              <Pressable onPress={() => setShowCode(true)} style={styles.addMore} accessibilityRole="button">
+                <Text style={styles.codeLink}>{t(lang, "offerCode")}</Text>
+              </Pressable>
+            )
           ) : null}
+        </Paper>
+
+        {/* 4. The bill for this order. */}
+        <Paper>
+          <SumRow k={t(lang, "subtotal")} v={money(totals.subtotal, cur)} />
+          {totals.discount > 0 ? <SumRow k={discountLabel} v={`-${money(totals.discount, cur)}`} good /> : null}
           {isGstSplit(totals.taxName, totals.taxRate) ? (
             <>
-              <View style={styles.row}>
-                <Text style={styles.muted}>CGST ({gstHalfLabel(totals.taxRate)})</Text>
-                <Text>{money(totals.cgst, cur)}</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.muted}>SGST ({gstHalfLabel(totals.taxRate)})</Text>
-                <Text>{money(totals.sgst, cur)}</Text>
-              </View>
+              <SumRow k={`CGST (${gstHalfLabel(totals.taxRate)})`} v={money(totals.cgst, cur)} />
+              <SumRow k={`SGST (${gstHalfLabel(totals.taxRate)})`} v={money(totals.sgst, cur)} />
             </>
           ) : totals.tax > 0 ? (
-            <View style={styles.row}>
-              <Text style={styles.muted}>{taxLabel(totals.taxName, totals.taxRate)}</Text>
-              <Text>{money(totals.tax, cur)}</Text>
-            </View>
+            <SumRow k={taxLabel(totals.taxName, totals.taxRate)} v={money(totals.tax, cur)} />
           ) : null}
-          <View style={styles.row}>
-            <Text style={styles.due}>{upiOn ? "TOTAL DUE" : "TOTAL DUE (CASH)"}</Text>
-            <Text style={styles.dueAmt}>{money(totals.total, cur)}</Text>
-          </View>
-          <Text style={styles.wait}>Est. prep {waitCopy(totals.wait)}</Text>
-        </View>
-
-        {cafe.cashOnly ? (
-          <View style={styles.cash}>
-            <Text style={styles.cashTxt}>CASH ONLY — HAND EXACT CASH TO THE COUNTER CASHIER.</Text>
-          </View>
-        ) : null}
-
-        <PairingSuggestion table={cartTable || table} subtotal={totals.subtotal} />
-
-        {err ? <Text style={styles.err}>{err}</Text> : null}
-
-        <Btn
-          label={busy ? "Placing…" : upiOn ? "Place order" : "Place cash order"}
-          onPress={submit}
-          disabled={!cart.length || busy || !canOrder}
-          variant="gold"
-        />
-        <View style={{ height: 10 }} />
-        <Btn label="Back to menu" variant="outline" href={`/c/${cafe.slug || "velvet-bean"}/t/${table}` as any} />
-      </Screen>
+          <View style={styles.rule} />
+          <SumRow k={t(lang, "total")} v={money(totals.total, cur)} strong />
+          <Text style={guestStyles.muted}>
+            {t(lang, "readyIn")} {waitCopy(totals.wait)}
+          </Text>
+        </Paper>
+      </GuestScreen>
     </KeyboardAvoidingView>
   );
 }
 
+function Tick({ checked, onPress, label }: { checked: boolean; onPress: () => void; label: string }) {
+  return (
+    <Pressable onPress={onPress} style={styles.tickRow} accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={label}>
+      <View style={[styles.tickBox, checked && styles.tickOn]}>{checked ? <Check size={14} color={colors.white} strokeWidth={3} /> : null}</View>
+      <Text style={[guestStyles.body, { flex: 1 }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.gold, textTransform: "uppercase" },
-  h: { fontSize: 28, fontWeight: "800", letterSpacing: 0.6, color: colors.ink, marginTop: 8 },
-  sub: { color: colors.muted, marginTop: 8, marginBottom: 22, lineHeight: 22 },
-  card: {
-    backgroundColor: colors.white,
-    borderWidth,
-    borderColor: colors.line,
-    borderRadius: radius,
-    padding: 16,
-    gap: 12,
-    marginBottom: 16,
-  },
-  lbl: { fontSize: 11, letterSpacing: 1.4, fontWeight: "700", textTransform: "uppercase", color: colors.muted },
-  chip: {
-    borderWidth,
-    borderColor: colors.line,
-    borderRadius: radius,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: colors.bg,
-  },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipTxt: { fontWeight: "800", fontSize: 13, color: colors.ink },
-  chipTxtOn: { color: colors.gold },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  lineTxt: { flex: 1, fontWeight: "700", color: colors.ink, fontSize: 13 },
-  lineAmt: { fontWeight: "800", color: colors.ink },
-  rule: { height: 1.5, backgroundColor: colors.ink },
-  muted: { color: colors.muted },
-  due: { fontWeight: "800", letterSpacing: 1, color: colors.ink, fontSize: 13 },
-  dueAmt: { fontWeight: "800", fontSize: 20, color: colors.ink },
-  wait: { color: colors.muted, fontSize: 12, fontWeight: "700" },
-  cash: {
-    backgroundColor: colors.goldSoft,
-    borderWidth,
-    borderColor: colors.line,
-    padding: 12,
-    marginBottom: 16,
-  },
-  cashTxt: { fontSize: 11, fontWeight: "800", letterSpacing: 0.8, color: colors.ink },
-  err: { color: colors.danger, marginBottom: 12, fontWeight: "700" },
-  pause: {
-    backgroundColor: colors.goldSoft,
-    borderWidth,
-    borderColor: colors.ink,
-    padding: 14,
-    marginBottom: 16,
-    borderRadius: radius,
-  },
-  pauseTxt: { fontWeight: "800", color: colors.ink, letterSpacing: 0.4 },
-  consent: { fontSize: 12, lineHeight: 17, color: colors.muted, marginTop: -4 },
-  tickRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, minHeight: 44 },
-  tickBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: borderWidth,
-    borderColor: colors.line,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 1,
-  },
-  tickBoxOn: { backgroundColor: colors.dark, borderColor: colors.dark },
-  tickMark: { color: colors.white, fontSize: 14, fontWeight: "700" },
-  tickTxt: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.ink },
-  stampBox: { backgroundColor: colors.wash, borderRadius: radius, padding: 12, gap: 6 },
-  stampTxt: { fontSize: 14, fontWeight: "700", color: colors.ink },
-  codeLbl: { fontSize: 13, fontWeight: "700", color: colors.ink, marginBottom: 6 },
+  err: { color: colors.danger, fontWeight: "700", fontSize: 14, textAlign: "center" },
+  ok: { marginTop: 6, fontSize: 13.5, color: colors.ready, fontWeight: "700" },
+  pause: { padding: 12, borderRadius: 12, backgroundColor: colors.goldSoft, fontWeight: "700", color: colors.ink, textAlign: "center" },
+  addMore: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+  addMoreTxt: { fontSize: 15, fontWeight: "800" },
+  codeLink: { fontSize: 14.5, fontWeight: "700", color: colors.ink, textDecorationLine: "underline" },
+  seg: { flexDirection: "row", backgroundColor: MENU.paper, borderRadius: 24, borderWidth: 1, borderColor: MENU.edge, padding: 4 },
+  segBtn: { flex: 1, minHeight: 44, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  segTxt: { fontSize: 15, fontWeight: "700", color: colors.ink },
   codeRow: { flexDirection: "row", gap: 8, alignItems: "center" },
-  codeInput: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: borderWidth,
-    borderColor: colors.line,
-    borderRadius: radius,
-    paddingHorizontal: 12,
-    fontSize: 15,
-    color: colors.ink,
-    backgroundColor: colors.white,
-  },
-  codeOk: { marginTop: 6, fontSize: 13, color: colors.ready, fontWeight: "700" },
-  codeErr: { marginTop: 6, fontSize: 13, color: colors.danger },
-  save: { color: colors.ready, fontWeight: "700" },
+  applyBtn: { minHeight: 46, paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.ink, justifyContent: "center" },
+  applyTxt: { color: colors.white, fontWeight: "800", fontSize: 15 },
+  stampBox: { backgroundColor: MENU.table, borderRadius: 12, padding: 12, gap: 6 },
+  tickRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+  tickBox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, borderColor: colors.ink, alignItems: "center", justifyContent: "center" },
+  tickOn: { backgroundColor: colors.ink },
+  rule: { height: 1, backgroundColor: MENU.edge, marginVertical: 2 },
 });

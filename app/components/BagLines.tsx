@@ -8,13 +8,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Stepper } from "@/components/ui";
 import { comboLine } from "@/lib/combo";
 import { cartTotals, lineUnitPrice, money, optionBlurb, taxLabel, waitCopy } from "@/lib/format";
-import { itemName } from "@/lib/i18n";
+import { itemName, t } from "@/lib/i18n";
 import { itemHasOptions } from "@/lib/modifiers";
 import { useStore } from "@/lib/store";
 import { colors, fonts } from "@/lib/theme";
 import type { CartLine, MenuItem } from "@/lib/types";
 
-export function BagLines({ onEdit }: { onEdit?: (line: CartLine, item: MenuItem) => void }) {
+export function BagLines({ onEdit, hideSum }: { onEdit?: (line: CartLine, item: MenuItem) => void; hideSum?: boolean }) {
   const { cart, items, cafe, setQty, removeLine, lang } = useStore();
   const cur = cafe.currency || "USD";
   const totals = cartTotals(cart, items, cafe);
@@ -42,23 +42,24 @@ export function BagLines({ onEdit }: { onEdit?: (line: CartLine, item: MenuItem)
             {blurb ? <Text style={styles.blurb}>{blurb}</Text> : null}
             <View style={styles.acts}>
               <Stepper qty={line.qty} onDec={() => setQty(line.lineId, line.qty - 1)} onInc={() => setQty(line.lineId, line.qty + 1)} />
-              <Text style={styles.each}>{money(unit, cur)} each</Text>
+              <Text style={styles.each}>{money(unit, cur)} {t(lang, "each")}</Text>
               <View style={{ flex: 1 }} />
               {onEdit && itemHasOptions(item) ? (
                 <Pressable onPress={() => onEdit(line, item)} style={styles.textBtn} accessibilityRole="button" accessibilityLabel={`Edit ${name}`}>
-                  <Text style={styles.textBtnTxt}>Edit</Text>
+                  <Text style={styles.textBtnTxt}>{t(lang, "edit")}</Text>
                 </Pressable>
               ) : null}
               <Pressable onPress={() => removeLine(line.lineId)} style={styles.textBtn} accessibilityRole="button" accessibilityLabel={`Remove ${name}`}>
-                <Text style={[styles.textBtnTxt, { color: colors.danger }]}>Remove</Text>
+                <Text style={[styles.textBtnTxt, { color: colors.danger }]}>{t(lang, "remove")}</Text>
               </Pressable>
             </View>
           </View>
         );
       })}
+      {hideSum ? null : (
       <View style={styles.sum}>
         <View style={styles.sumRow}>
-          <Text style={styles.sumLbl}>Subtotal</Text>
+          <Text style={styles.sumLbl}>{t(lang, "subtotal")}</Text>
           <Text style={styles.sumVal}>{money(totals.subtotal, cur)}</Text>
         </View>
         {totals.tax > 0 ? (
@@ -68,12 +69,13 @@ export function BagLines({ onEdit }: { onEdit?: (line: CartLine, item: MenuItem)
           </View>
         ) : null}
         <View style={styles.sumRow}>
-          <Text style={styles.total}>Total</Text>
+          <Text style={styles.total}>{t(lang, "total")}</Text>
           <Text style={styles.total}>{money(totals.total, cur)}</Text>
         </View>
-        <Text style={styles.each}>Ready in about {waitCopy(totals.wait)}</Text>
-        {cafe.cashOnly ? <Text style={styles.each}>Pay cash at the counter.</Text> : null}
+        <Text style={styles.each}>{t(lang, "readyIn")} {waitCopy(totals.wait)}</Text>
+        {cafe.cashOnly && !(cafe.payAtEnd === true) ? <Text style={styles.each}>{t(lang, "cashOnlyNote")}</Text> : null}
       </View>
+      )}
     </View>
   );
 }

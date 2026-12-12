@@ -13,6 +13,7 @@ import { Empty, Loading } from "@/components/ui";
 import { cartTotals, clockLabel, happyHourOn, money, padTable, tableLabel } from "@/lib/format";
 import { trackPageview } from "@/lib/google";
 import { categoryName, matchesSearch, t, vegKind } from "@/lib/i18n";
+import { billHref, orderHref, useLatestTableOrder } from "@/lib/guestOrders";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
 import { colors } from "@/lib/theme";
@@ -32,6 +33,7 @@ export default function CafeTableMenu() {
   const table = padTable(String(params.table || "01"));
   const store = useStore();
   const { cafe, cafeSlug, categories, items, cart, ready, apiOnline, addToCart, setQty, loadCafe, refreshCafeIfChanged, lang } = store;
+  const lastOrder = useLatestTableOrder(slug, table);
   const [loadingCafe, setLoadingCafe] = useState(true);
   const [diet, setDiet] = useState<DietaryFilter>("all");
   const [sheet, setSheet] = useState<MenuItem | null>(null);
@@ -212,6 +214,19 @@ export default function CafeTableMenu() {
             {notices.join("  ·  ")}
           </Text>
         ) : null}
+        {lastOrder ? (
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push((lastOrder.tabId ? billHref(lastOrder) : orderHref(lastOrder)) as any)}
+            style={styles.myOrder}
+          >
+            <Text style={styles.myOrderTxt} numberOfLines={1}>
+              {lastOrder.tabId ? t(lang, "yourTableBill") : t(lang, "orderOnItsWay")}
+            </Text>
+            <Text style={styles.myOrderLink}>{t(lang, "view")}</Text>
+            <ChevronRight size={16} color={colors.ink} />
+          </Pressable>
+        ) : null}
         <LastCallBanner enabled={cafe.lastCallEnabled} message={cafe.lastCallMessage} endsAt={cafe.lastCallEndsAt} />
         {!orderingOn ? <Text style={styles.paused}>{t(lang, "orderingPaused")}</Text> : null}
         {!apiOnline ? <Text style={styles.paused}>{t(lang, "stale")}</Text> : null}
@@ -344,6 +359,21 @@ export default function CafeTableMenu() {
 }
 
 const styles = StyleSheet.create({
+  myOrder: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginHorizontal: 12,
+    marginTop: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: MENU.paper,
+    borderWidth: 1,
+    borderColor: MENU.edge,
+  },
+  myOrderTxt: { flex: 1, fontSize: 13, fontWeight: "700", color: colors.ink },
+  myOrderLink: { fontSize: 13, fontWeight: "800", color: colors.ink, textDecorationLine: "underline" },
   safe: { flex: 1, backgroundColor: MENU.table },
   column: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
   top: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8 },

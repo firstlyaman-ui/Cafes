@@ -2,13 +2,23 @@ import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Linking, Platform, Share, StyleSheet, Text, View } from "react-native";
 
+import { GuestScreen, guestStyles, MainBtn, OrderLine, Paper, SecondBtn, SumRow, TextLink } from "@/components/GuestPage";
 import { CallButtons } from "@/components/GuestTools";
-import { Btn, Loading, Screen } from "@/components/ui";
+import { MENU } from "@/components/RealMenu";
+import { Loading } from "@/components/ui";
 import { trackPageview } from "@/lib/google";
-import { t } from "@/lib/i18n";
-import { gstHalfLabel, isGstSplit, money, orderTaxRate, statusLabel, tableLabel, taxLabel } from "@/lib/format";
+import { t, type StringKey } from "@/lib/i18n";
+import { gstHalfLabel, isGstSplit, money, orderTaxRate, tableLabel, taxLabel } from "@/lib/format";
 import { useStore } from "@/lib/store";
-import { colors, radius } from "@/lib/theme";
+import { colors } from "@/lib/theme";
+
+const STATUS_KEY: Record<string, StringKey> = {
+  new: "statusSent",
+  preparing: "statusPreparing",
+  ready: "statusReady",
+  paid: "statusPaid",
+  cancelled: "orderCancelled",
+};
 import type { TableBill } from "@/lib/types";
 
 function upiPayLink(upiId: string, name: string, amount: number, note: string) {
@@ -45,12 +55,12 @@ export default function TableBillScreen() {
     if (!ready || !id) return;
     if (!code) {
       setLoading(false);
-      setErr("This bill needs its code. Open the link from your order.");
+      setErr(t(lang, "billNotFound"));
       return;
     }
     if (!apiOnline) {
       setLoading(false);
-      setErr("No connection. Please ask the staff for your bill.");
+      setErr(t(lang, "stale"));
       return;
     }
     let cancelled = false;
@@ -65,7 +75,7 @@ export default function TableBillScreen() {
         setBill(r.bill);
         if (r.bill.status === "closed") stop = true;
       } else {
-        setErr(r.status === 401 ? "That bill code doesn't match. Open the link from your order." : r.error);
+        setErr(r.status === 401 ? t(lang, "billNotFound") : r.error);
       }
     };
     void tick();
@@ -78,24 +88,27 @@ export default function TableBillScreen() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [ready, id, code, apiOnline, fetchTableBill]);
+  }, [ready, id, code, apiOnline, fetchTableBill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready || (loading && !bill)) return <Loading />;
 
   if (!bill) {
     return (
-      <Screen maxWidth={560}>
-        <Text style={styles.h}>{t(lang, "tableBill").toUpperCase()}</Text>
-        <Text style={styles.sub}>{err || "We couldn't find this bill. Please ask the staff."}</Text>
-        <Btn label="Back to Cafes" href="/" />
-      </Screen>
+      <GuestScreen title={t(lang, "tableBill")}>
+        <Paper>
+          <Text style={guestStyles.body}>{err || t(lang, "billNotFound")}</Text>
+        </Paper>
+        {cafe.slug ? <SecondBtn label={t(lang, "backToMenu")} href={`/c/${cafe.slug}`} /> : null}
+      </GuestScreen>
     );
   }
 
+  const accent = cafe.accentColor || colors.gold;
   const closed = bill.status === "closed";
   const menuHref = `/c/${cafe.slug || "velvet-bean"}/t/${bill.table}`;
+  const tableName = lang === "hi" ? `${t(lang, "table")} ${Number(bill.table)}` : tableLabel(bill.table);
   const shareUrl =
-    Platform.OS === "web" && typeof window !== "undefined" ? `${window.location.origin}/bill/${bill.id}?code=${code}` : "";
+    Platform.OS === "web" && typeof window !== "undefined" ? `${window.location.origin}/bill/${bill.id}?code=${encodeURIComponent(String(code))}` : "";
   const upiLink =
     !closed && bill.total > 0 && cafe.upiId && cur === "INR" && isPhone()
       ? upiPayLink(cafe.upiId, cafe.name, bill.total, `${tableLabel(bill.table)} bill`)
@@ -106,7 +119,7 @@ export default function TableBillScreen() {
   const live = bill.orders.filter((o) => o.status !== "cancelled");
 
   const share = async () => {
-    const text = `${cafe.name}, ${tableLabel(bill.table)} bill: ${money(bill.total, cur)}${shareUrl ? `\n${shareUrl}` : ""}`;
+    const text = `${cafe.name}, ${tableLabel(bill.table)}: ${money(bill.total, cur)}${shareUrl ? `\n${shareUrl}` : ""}`;
     if (Platform.OS === "web" && typeof window !== "undefined") {
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
       return;
@@ -118,111 +131,84 @@ export default function TableBillScreen() {
     }
   };
 
-  return (
-    <Screen maxWidth={560}>
-      <Text style={styles.k}>{t(lang, "tableBill")}</Text>
-      <Text style={styles.h}>{tableLabel(bill.table).toUpperCase()}</Text>
-      <Text style={styles.sub}>{closed ? t(lang, "billPaid") : t(lang, "billOpen")}</Text>
+  const main = closed ? (
+    cafe.reviewUrl ? (
+      <MainBtn label={t(lang, "rateUs")} accent={accent} onPress={() => void Linking.openURL(cafe.reviewUrl!)} />
+    ) : (
+      <MainBtn label={t(lang, "backToMenu")} accent={accent} href={menuHref} />
+    )
+  ) : upiLink ? (
+    <MainBtn label={`${t(lang, "payByUpi")} · ${money(bill.total, cur)}`} sub={t(lang, "showUpiToStaff")} accent={accent} onPress={() => void Linking.openURL(upiLink)} />
+  ) : (
+    <MainBtn label={t(lang, "orderMore")} sub={t(lang, "goesOnBill")} accent={accent} href={menuHref} />
+  );
 
-      <View style={[styles.card, { backgroundColor: closed ? colors.readySoft : colors.goldSoft }]}>
-        <Text style={styles.cardK}>{closed ? "Paid" : "To pay"}</Text>
-        <Text style={styles.big}>{money(bill.total, cur)}</Text>
-        {closed && bill.invoiceNo ? <Text style={styles.muted}>Bill no. {bill.invoiceNo}</Text> : null}
-        {upiLink ? (
-          <View style={{ marginTop: 12, gap: 6 }}>
-            <Btn label={`Pay ${money(bill.total, cur)} by UPI`} variant="gold" onPress={() => void Linking.openURL(upiLink)} />
-            <Text style={styles.muted}>Show the payment screen to the staff when you leave.</Text>
-          </View>
+  return (
+    <GuestScreen
+      title={closed ? t(lang, "thanks") : t(lang, "yourTableBill")}
+      kicker={`${cafe.name} · ${tableName}`}
+      backLabel={t(lang, "backToMenu")}
+      backHref={menuHref}
+      footer={main}
+    >
+      <Paper tint={closed ? colors.readySoft : undefined}>
+        <Text style={styles.amtLbl}>{closed ? t(lang, "paid") : t(lang, "toPay")}</Text>
+        <Text style={styles.amt}>{money(bill.total, cur)}</Text>
+        <Text style={guestStyles.muted}>{closed ? t(lang, "billPaid") : t(lang, "billOpen")}</Text>
+        {closed && bill.invoiceNo ? (
+          <Text style={guestStyles.muted}>
+            {t(lang, "billNo")} {bill.invoiceNo}
+          </Text>
         ) : null}
-      </View>
+      </Paper>
+
+      {!closed ? <CallButtons table={bill.table} compact /> : null}
 
       {live.map((o) => (
-        <View key={o.id} style={styles.card}>
-          <View style={styles.row}>
-            <Text style={styles.cardK}>
-              {o.guestName || "Guest"} · {o.id}
+        <Paper key={o.id}>
+          <View style={styles.headRow}>
+            <Text style={styles.who} numberOfLines={1}>
+              {o.guestName || t(lang, "guest")} · #{o.id}
             </Text>
-            <Text style={styles.muted}>{statusLabel(o.status)}</Text>
+            <Text style={guestStyles.muted}>{t(lang, STATUS_KEY[o.status] || "statusSent")}</Text>
           </View>
           {o.items.map((line, i) => (
-            <View key={i} style={styles.row}>
-              <Text style={{ flex: 1, fontWeight: "700", color: colors.ink }}>
-                {line.qty}× {line.name}
-              </Text>
-              <Text style={{ fontWeight: "800", color: colors.ink }}>{money(line.unitPrice * line.qty, cur)}</Text>
-            </View>
+            <OrderLine key={i} qty={line.qty} name={line.name} amount={money(line.unitPrice * line.qty, cur)} />
           ))}
-        </View>
+        </Paper>
       ))}
 
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.muted}>Subtotal</Text>
-          <Text style={{ color: colors.ink }}>{money(bill.subtotal, cur)}</Text>
-        </View>
-        {bill.discount > 0 ? (
-          <View style={styles.row}>
-            <Text style={{ color: colors.ready, fontWeight: "700" }}>Offers</Text>
-            <Text style={{ color: colors.ready, fontWeight: "700" }}>-{money(bill.discount, cur)}</Text>
-          </View>
-        ) : null}
+      <Paper>
+        <SumRow k={t(lang, "subtotal")} v={money(bill.subtotal, cur)} />
+        {bill.discount > 0 ? <SumRow k={t(lang, "offers")} v={`-${money(bill.discount, cur)}`} good /> : null}
         {bill.tax > 0 ? (
           isGstSplit(taxName, rate) ? (
             <>
-              <View style={styles.row}>
-                <Text style={styles.muted}>CGST ({gstHalfLabel(rate)})</Text>
-                <Text style={{ color: colors.ink }}>{money(half, cur)}</Text>
-              </View>
-              <View style={styles.row}>
-                <Text style={styles.muted}>SGST ({gstHalfLabel(rate)})</Text>
-                <Text style={{ color: colors.ink }}>{money(bill.tax - half, cur)}</Text>
-              </View>
+              <SumRow k={`CGST (${gstHalfLabel(rate)})`} v={money(half, cur)} />
+              <SumRow k={`SGST (${gstHalfLabel(rate)})`} v={money(bill.tax - half, cur)} />
             </>
           ) : (
-            <View style={styles.row}>
-              <Text style={styles.muted}>{taxLabel(taxName, rate)}</Text>
-              <Text style={{ color: colors.ink }}>{money(bill.tax, cur)}</Text>
-            </View>
+            <SumRow k={taxLabel(taxName, rate)} v={money(bill.tax, cur)} />
           )
         ) : null}
-        <View style={[styles.row, { marginTop: 8 }]}>
-          <Text style={{ fontWeight: "800", color: colors.ink }}>TOTAL</Text>
-          <Text style={{ fontWeight: "800", color: colors.ink }}>{money(bill.total, cur)}</Text>
-        </View>
-      </View>
+        <View style={styles.rule} />
+        <SumRow k={t(lang, "total")} v={money(bill.total, cur)} strong />
+      </Paper>
 
-      <View style={{ gap: 10 }}>
-        {!closed ? <Btn label={t(lang, "orderMore")} variant="gold" href={menuHref as any} /> : null}
-        <Btn label={t(lang, "shareBill")} variant="outline" onPress={() => void share()} />
-        {closed && cafe.reviewUrl ? (
-          <Btn label="Enjoyed it? Rate us on Google" variant="outline" onPress={() => void Linking.openURL(cafe.reviewUrl!)} />
-        ) : null}
+      <View style={styles.links}>
+        {!closed && upiLink ? <TextLink label={t(lang, "orderMore")} href={menuHref} /> : null}
+        <TextLink label={t(lang, "shareBill")} onPress={() => void share()} />
       </View>
-
-      {!closed ? (
-        <View style={{ marginTop: 16 }}>
-          <CallButtons table={bill.table} compact />
-        </View>
-      ) : null}
-      {err ? <Text style={[styles.muted, { color: colors.danger, marginTop: 10 }]}>{err}</Text> : null}
-    </Screen>
+      {err ? <Text style={[guestStyles.muted, { color: colors.danger }]}>{err}</Text> : null}
+    </GuestScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.gold, textTransform: "uppercase" },
-  h: { fontSize: 30, fontWeight: "900", color: colors.ink, marginTop: 6 },
-  sub: { color: colors.muted, marginTop: 6, marginBottom: 14, lineHeight: 20 },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: radius,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 16,
-    marginBottom: 12,
-  },
-  cardK: { fontSize: 11, fontWeight: "800", letterSpacing: 1.5, color: colors.muted, textTransform: "uppercase" },
-  big: { fontSize: 32, fontWeight: "900", color: colors.ink, marginTop: 4 },
-  muted: { color: colors.muted, fontSize: 13 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 6 },
+  amtLbl: { fontSize: 12, fontWeight: "800", letterSpacing: 1.2, color: MENU.soft, textTransform: "uppercase" },
+  amt: { fontFamily: MENU.serif, fontSize: 38, fontWeight: "700", color: colors.ink },
+  headRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  who: { flex: 1, fontSize: 13, fontWeight: "800", color: MENU.soft },
+  rule: { height: 1, backgroundColor: MENU.edge, marginVertical: 2 },
+  links: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 12 },
 });
