@@ -47,6 +47,9 @@ function syncFlagsFromModifiers(mods: ModifierGroup[]): { hasMilk: boolean; hasE
   };
 }
 
+/** Only the sample cafes can be reset to the demo menu (the server refuses others). */
+const DEMO_SLUGS = ["velvet-bean", "spice-lane", "himalayan-beans"];
+
 export default function Owner() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const store = useStore();
@@ -1153,6 +1156,7 @@ export default function Owner() {
           <Text style={styles.section}>Printable QR sheet</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Btn label="Print" onPress={printSheet} variant="gold" />
+            {DEMO_SLUGS.includes(cafe.slug) ? (
             <Btn
               label="Restore demo"
               variant="outline"
@@ -1181,6 +1185,7 @@ export default function Owner() {
                 }
               }}
             />
+            ) : null}
           </View>
         </View>
       </View>

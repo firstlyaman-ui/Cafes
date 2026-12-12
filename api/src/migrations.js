@@ -202,6 +202,12 @@ const MIGRATIONS = [
       "CREATE TABLE IF NOT EXISTS invoice_counters (cafe_id INTEGER NOT NULL, fy TEXT NOT NULL, last INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (cafe_id, fy))",
     ],
   },
+  {
+    version: 5,
+    name: "Guest consent for WhatsApp offers (DPDP Act)",
+    sqlite: ["ALTER TABLE orders ADD COLUMN whatsapp_opt_in INTEGER NOT NULL DEFAULT 0"],
+    postgres: ["ALTER TABLE orders ADD COLUMN IF NOT EXISTS whatsapp_opt_in INTEGER NOT NULL DEFAULT 0"],
+  },
 ];
 
 function orderItemArgs(r) {

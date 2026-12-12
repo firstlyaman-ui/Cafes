@@ -774,9 +774,10 @@ class PostgresStore {
 async function createPostgresStore(connectionString) {
   const pool = new Pool({
     connectionString,
-    ssl: /localhost|127\.0\.0\.1/.test(connectionString)
+    // Check the database's certificate (Neon uses a public one). PG_SSL_NO_VERIFY=1 is an escape hatch only.
+    ssl: /localhost|127\.0\.0\.1|host=\/tmp/.test(connectionString)
       ? false
-      : { rejectUnauthorized: false },
+      : { rejectUnauthorized: process.env.PG_SSL_NO_VERIFY !== "1" },
     max: 3,
     idleTimeoutMillis: 10000,
     connectionTimeoutMillis: 10000,

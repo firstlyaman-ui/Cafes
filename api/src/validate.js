@@ -175,7 +175,9 @@ const placeOrderSchema = z.object({
   table_no: z.union([z.string(), z.number()]).optional(),
   guestName: z.string().optional(),
   guest_name: z.string().optional(),
-  phone: z.string().optional(),
+  phone: z.string().max(20).optional(),
+  /** Only true when the guest ticked the WhatsApp offers box themselves. */
+  whatsappOptIn: z.boolean().optional(),
   notes: z.string().optional(),
   items: z.array(orderLineSchema).min(1, "items required"),
   subtotal: z.union([z.number(), z.string()]).optional(),

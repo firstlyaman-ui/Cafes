@@ -31,6 +31,11 @@ function billPrefix(slug) {
 }
 
 function addSharedMethods(store, db) {
+  /** Saves the guest's own tick for WhatsApp offers. Off unless they ticked it. */
+  store.setWhatsappOptIn = async (orderId, cafeId, on) => {
+    await db.run("UPDATE orders SET whatsapp_opt_in = ? WHERE id = ? AND cafe_id = ?", [on ? 1 : 0, orderId, cafeId]);
+  };
+
   /**
    * Give a paid order its GST bill number, the next in this cafe's financial year,
    * e.g. VB/26-27/00042 (16 characters at most, as GST rules ask). Keeps an existing number.

@@ -287,6 +287,7 @@ interface Store extends Persist {
     phone: string;
     notes: string;
     diningOption?: DiningOption;
+    whatsappOptIn?: boolean;
   }) => Promise<Order | null>;
   setOrderStatus: (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => Promise<{ ok: true } | { ok: false; error: string }>;
   undoOrderStatus: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -951,6 +952,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       phone: string;
       notes: string;
       diningOption?: DiningOption;
+      whatsappOptIn?: boolean;
     }) => {
       const s = stateRef.current;
       if (!s.cart.length) return null;
@@ -1026,6 +1028,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           notes: localOrder.notes,
           items,
           diningOption,
+          whatsappOptIn: input.whatsappOptIn === true && !!localOrder.phone,
         };
         let created: any = null;
         let lastErr: unknown = null;

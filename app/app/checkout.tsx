@@ -18,6 +18,8 @@ export default function Checkout() {
   const [name, setName] = useState(guest.name);
   const [phone, setPhone] = useState(guest.phone);
   const [notes, setNotes] = useState("");
+  // Off until the guest ticks it themselves (DPDP Act: consent must be a clear, separate choice).
+  const [offers, setOffers] = useState(false);
   const [dining, setDining] = useState<DiningOption>("dine_in");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,7 @@ export default function Checkout() {
         phone,
         notes,
         diningOption: dining,
+        whatsappOptIn: offers && phone.replace(/\D/g, "").length >= 10,
       });
       if (!order) {
         setErr("Could not place order. Check your connection and try again.");
@@ -111,9 +114,25 @@ export default function Checkout() {
             label="Mobile"
             value={phone}
             onChangeText={setPhone}
-            placeholder="If you entered it at the door"
+            placeholder="Optional, for order updates"
             keyboardType="phone-pad"
           />
+          <Text style={styles.consent}>
+            Your number is used only for this order. {cafe.name || "The cafe"} won't share it.
+          </Text>
+          {phone.replace(/\D/g, "").length >= 10 ? (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: offers }}
+              onPress={() => setOffers((v) => !v)}
+              style={styles.tickRow}
+            >
+              <View style={[styles.tickBox, offers && styles.tickBoxOn]}>
+                {offers ? <Text style={styles.tickMark}>✓</Text> : null}
+              </View>
+              <Text style={styles.tickTxt}>Send me offers from {cafe.name || "this cafe"} on WhatsApp. I can stop anytime.</Text>
+            </Pressable>
+          ) : null}
           <Field
             label="Notes for the kitchen"
             value={notes}
@@ -243,4 +262,19 @@ const styles = StyleSheet.create({
     borderRadius: radius,
   },
   pauseTxt: { fontWeight: "800", color: colors.ink, letterSpacing: 0.4 },
+  consent: { fontSize: 12, lineHeight: 17, color: colors.muted, marginTop: -4 },
+  tickRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 6, minHeight: 44 },
+  tickBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: borderWidth,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 1,
+  },
+  tickBoxOn: { backgroundColor: colors.dark, borderColor: colors.dark },
+  tickMark: { color: colors.white, fontSize: 14, fontWeight: "700" },
+  tickTxt: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.ink },
 });

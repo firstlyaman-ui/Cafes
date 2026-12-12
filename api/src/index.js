@@ -212,6 +212,7 @@ function mapOrder(row) {
     // 0 while the order waits for staff to accept it.
     acceptedAt: Number(row.accepted_at) || 0,
     invoiceNo: row.invoice_no || "",
+    whatsappOptIn: !!Number(row.whatsapp_opt_in),
   };
 }
 
@@ -1277,6 +1278,11 @@ async function createApp() {
           if (existing) return res.status(200).json(mapOrder(existing));
         }
         throw e;
+      }
+      const phoneDigits = String(b.phone || "").replace(/\D/g, "");
+      if (b.whatsappOptIn === true && phoneDigits.length >= 10) {
+        await store.setWhatsappOptIn(row.id, cafe.id, true);
+        row = { ...row, whatsapp_opt_in: 1 };
       }
       const acceptOn = cafe.accept_orders === undefined || cafe.accept_orders === null ? true : !!Number(cafe.accept_orders);
       if (!acceptOn) row = (await store.acceptOrder(row.id, cafe.id, "auto", now)) || row;
