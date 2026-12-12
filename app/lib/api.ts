@@ -326,6 +326,99 @@ export function deleteItem(slug: string, id: string, ownerPin: string) {
   });
 }
 
+/** Owner only: what each item costs to make, by item id. */
+export function getItemCosts(slug: string, ownerPin: string) {
+  return req<Record<string, number | null>>(`/cafes/${encodeURIComponent(slug)}/item-costs`, { ownerPin });
+}
+
+export type ReportItem = {
+  itemId: string;
+  name: string;
+  category: string;
+  qty: number;
+  revenue: number;
+  share: number;
+  marginPerUnit: number | null;
+  matrix: "star" | "plowhorse" | "puzzle" | "dog" | null;
+};
+
+export type Report = {
+  range: { from: number; to: number; tzOffsetMin: number };
+  currency: string;
+  today: {
+    sales: number;
+    orders: number;
+    averageBill: number;
+    tax: number;
+    cash: number;
+    upi: number;
+    card: number;
+    openOrders: number;
+    cancelledOrders: number;
+    cancelledValue: number;
+    vsLastWeek: { sales: number | null; orders: number | null; averageBill: number | null };
+    lastWeek: { sales: number; orders: number; averageBill: number };
+  };
+  byDay: { date: string; sales: number; orders: number }[];
+  heatmap: { weekday: string; hours: number[] }[];
+  items: ReportItem[];
+  unsoldItems: { itemId: string; name: string; category: string }[];
+  menuMatrix: { averageMargin: number; costsMissing: number };
+  addOnRate: number;
+  categoryMix: { name: string; sales: number; share: number }[];
+  dining: { dineIn: number; takeaway: number };
+  guests: {
+    withPhone: number;
+    newGuests: number;
+    returning: number;
+    repeatRate: number;
+    top: { name: string; phoneEnd: string; visits: number; spent: number }[];
+  };
+  operations: {
+    averagePrepMinutes: number;
+    averageOrderToCashMinutes: number;
+    lateOrders: number;
+    latePercent: number;
+    cancellations: { reason: string; count: number }[];
+    byTable: { table: string; orders: number; sales: number }[];
+  };
+  close: {
+    cashExpected: number;
+    upi: number;
+    card: number;
+    taxName: string;
+    taxRate: number;
+    taxCollected: number;
+    cgst: number | null;
+    sgst: number | null;
+    sales: number;
+    orders: number;
+  };
+};
+
+function reportQuery(range: { from: number; to: number }) {
+  const tz = -new Date().getTimezoneOffset();
+  return `from=${range.from}&to=${range.to}&tz=${tz}`;
+}
+
+/** Owner only: sales, items, guests and the daily close for a date range. */
+export function getReport(slug: string, range: { from: number; to: number }, ownerPin: string) {
+  return req<Report>(`/cafes/${encodeURIComponent(slug)}/reports?${reportQuery(range)}`, { ownerPin, timeoutMs: 30000 });
+}
+
+/** Owner only: the orders in a range as a CSV file's text. */
+export async function getReportCsv(slug: string, range: { from: number; to: number }, ownerPin: string) {
+  const headers: Record<string, string> = isSessionToken(ownerPin)
+    ? { Authorization: `Bearer ${ownerPin}` }
+    : { "X-Owner-Pin": ownerPin };
+  const res = await fetch(`${API_BASE}/cafes/${encodeURIComponent(slug)}/reports/orders.csv?${reportQuery(range)}`, {
+    headers,
+    cache: "no-store",
+  });
+  if (!res.ok) throw new ApiError("Could not download the orders file", { status: res.status, code: "CSV", data: null });
+  return res.text();
+}
+
 export function restoreDemoCafe(slug: string, ownerPin: string) {
   return req<{
     ok: boolean;
@@ -363,10 +456,10 @@ export function placeOrderApi(slug: string, body: Record<string, unknown>) {
   });
 }
 
-export function patchOrder(slug: string, id: string, status: string, staffPin: string) {
+export function patchOrder(slug: string, id: string, status: string, staffPin: string, paymentMethod?: string) {
   return req<any>(`/cafes/${encodeURIComponent(slug)}/orders/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(paymentMethod ? { status, paymentMethod } : { status }),
     staffPin,
   });
 }

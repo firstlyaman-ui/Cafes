@@ -81,6 +81,8 @@ export interface MenuItem {
   /** Structured customisations; empty → guest falls back to hasMilk/hasExtraShot */
   modifiers?: ModifierGroup[];
   available: boolean;
+  /** What one plate costs to make. Owner only, never shown to guests. */
+  cost?: number | null;
 }
 
 export interface CartLine {
@@ -133,7 +135,12 @@ export interface Order {
   cancelReason?: string;
   cancelledBy?: string;
   updatedAt?: number;
+  /** When staff took payment, and how. */
+  paidAt?: number;
+  paymentMethod?: PaymentMethod;
 }
+
+export type PaymentMethod = "cash" | "upi" | "card";
 
 /** @deprecated Prefer cafe.taxRate */
 export const TAX_RATE = 0.08;

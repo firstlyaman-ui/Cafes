@@ -24,6 +24,7 @@ import type {
   ModifierSelection,
   Order,
   OrderStatus,
+  PaymentMethod,
 } from "./types";
 import { selectionsKey } from "./modifiers";
 import { OWNER_PIN, STAFF_PIN, surchargeDefaults } from "./types";
@@ -207,6 +208,8 @@ function mapApiOrder(o: any): Order {
     cancelReason: o.cancelReason || "",
     cancelledBy: o.cancelledBy || "",
     updatedAt: Number(o.updatedAt) || undefined,
+    paidAt: Number(o.paidAt) || undefined,
+    paymentMethod: o.paymentMethod || undefined,
   };
 }
 
@@ -262,7 +265,7 @@ interface Store extends Persist {
     notes: string;
     diningOption?: DiningOption;
   }) => Promise<Order | null>;
-  setOrderStatus: (id: string, status: OrderStatus) => Promise<{ ok: true } | { ok: false; error: string }>;
+  setOrderStatus: (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => Promise<{ ok: true } | { ok: false; error: string }>;
   undoOrderStatus: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Why the last PIN check failed (locked out, offline); empty when it was just a wrong PIN. */
   authError: string;
@@ -701,6 +704,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         modifiers: Array.isArray(item.modifiers) ? item.modifiers : [],
         available: item.available !== false,
       };
+      // Cost goes to the server only when the owner set it; it never stays in the shared menu state.
+      const body: Record<string, unknown> = { ...clean };
+      if (item.cost !== undefined) body.cost = item.cost;
       const s = stateRef.current;
       const exists = s.items.some((i) => i.id === clean.id);
       // optimistic
@@ -711,14 +717,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (apiOnlineRef.current) {
         try {
           if (exists) {
-            const updated = await api.patchItem(s.cafeSlug, clean.id, { ...clean }, ownerPinRef.current);
+            const updated = await api.patchItem(s.cafeSlug, clean.id, body, ownerPinRef.current);
             const mapped = mapApiItem(updated as any);
             setState((prev) => ({
               ...prev,
               items: prev.items.map((i) => (i.id === clean.id ? mapped : i)),
             }));
           } else {
-            const created = await api.postItem(s.cafeSlug, { ...clean }, ownerPinRef.current);
+            const created = await api.postItem(s.cafeSlug, body, ownerPinRef.current);
             const mapped = mapApiItem(created as any);
             setState((prev) => ({
               ...prev,
@@ -1035,7 +1041,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const setOrderStatus = useCallback(async (id: string, status: OrderStatus) => {
+  const setOrderStatus = useCallback(async (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => {
     const prevStatus = stateRef.current.orders.find((o) => o.id === id)?.status;
     patch((s) => ({
       ...s,
@@ -1046,7 +1052,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (apiOnlineRef.current) {
       try {
         const updated = mapApiOrder(
-          await api.patchOrder(stateRef.current.cafeSlug, id, status, staffPinRef.current),
+          await api.patchOrder(stateRef.current.cafeSlug, id, status, staffPinRef.current, paymentMethod),
         );
         patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
       } catch (e) {

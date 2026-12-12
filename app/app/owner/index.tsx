@@ -7,6 +7,7 @@ import { MenuScanner } from "@/components/MenuScanner";
 import { QrImage, printQrSheet } from "@/components/QrImage";
 import { ActionStrip, SwipePager } from "@/components/SwipePager";
 import { Banner, Btn, Chip, Field, Loading, Screen, Toggle } from "@/components/ui";
+import * as api from "@/lib/api";
 import { tableUrlFor } from "@/lib/api";
 import { isHttpUrl, money, parseIntInput, parseMoneyInput } from "@/lib/format";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
@@ -25,11 +26,12 @@ const TAGS: DietaryTag[] = ["popular", "veg", "vegan", "gf"];
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80";
 
-type Draft = MenuItem & { priceStr: string; prepStr: string };
+type Draft = MenuItem & { priceStr: string; prepStr: string; costStr: string };
 
-function toDraft(item: MenuItem): Draft {
+function toDraft(item: MenuItem, cost?: number | null): Draft {
   return {
     ...item,
+    costStr: cost === null || cost === undefined ? "" : String(cost),
     tags: [...item.tags],
     modifiers: parseModifiers(item.modifiers),
     priceStr: Number.isFinite(item.price) ? String(item.price) : "",
@@ -70,7 +72,9 @@ export default function Owner() {
     saveCafeCredentials,
     loadCafeCredentials,
     mustChangePassword,
+    ownerPin,
   } = store;
+  const [costs, setCosts] = useState<Record<string, number | null>>({});
 
   const [picked, setPicked] = useState(String(params.slug || cafeSlug || "velvet-bean"));
   const [name, setName] = useState(cafe.name);
@@ -104,6 +108,19 @@ export default function Owner() {
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [catDrafts, setCatDrafts] = useState<Record<string, string>>({});
+
+  // What each item costs to make. Only the owner sees this; it feeds the margin report.
+  useEffect(() => {
+    if (!ownerOk || !apiOnline || !cafe.slug) return;
+    let live = true;
+    api
+      .getItemCosts(cafe.slug, ownerPin)
+      .then((c) => live && setCosts(c || {}))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ownerOk, apiOnline, cafe.slug, ownerPin]);
 
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashMsg = (kind: "ok" | "err" | "info", text: string) => {
@@ -251,6 +268,13 @@ export default function Owner() {
       return;
     }
     const price = parseMoneyInput(editing.priceStr);
+    const costTxt = editing.costStr.trim();
+    const cost = costTxt ? parseMoneyInput(costTxt) : null;
+    if (costTxt && !(Number.isFinite(cost) && (cost as number) >= 0)) {
+      setFormErr("Cost must be a number, or leave it blank.");
+      void hapticError();
+      return;
+    }
     const prep = parseIntInput(editing.prepStr, 5) || 5;
     const image = (editing.image || "").trim() || DEFAULT_IMAGE;
     if (editing.image.trim() && editing.image.trim().length > 2048) {
@@ -271,8 +295,10 @@ export default function Owner() {
         price,
         prepMinutes: prep,
         image,
+        cost,
       });
       if (r.ok) {
+        setCosts((c) => ({ ...c, [editing.id]: cost }));
         setEditing(null);
         flashMsg("ok", "Item saved.");
       } else {
@@ -351,7 +377,8 @@ export default function Owner() {
           </View>
           <ActionStrip>
             <Btn label="Open guest menu" onPress={() => openExternal(customerTableUrl(slug, "04"))} variant="outline" />
-            <Btn label="Staff board" href={staffBoardPath(slug) as any} variant="gold" />
+            <Btn label="Reports" href={`/owner/reports?slug=${encodeURIComponent(slug)}` as any} variant="gold" />
+            <Btn label="Staff board" href={staffBoardPath(slug) as any} variant="outline" />
             <Btn label="Sign out" onPress={() => setOwnerOk(false)} variant="outline" />
           </ActionStrip>
         </View>
@@ -718,7 +745,7 @@ export default function Owner() {
                 {catItems.map((it) => (
                   <View key={it.id} style={styles.itemRow}>
                     <Pressable
-                      onPress={() => { setFormErr(""); setEditing(toDraft(it)); }}
+                      onPress={() => { setFormErr(""); setEditing(toDraft(it, costs[it.id])); }}
                       style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}
                     >
                       <Image source={{ uri: it.image || DEFAULT_IMAGE }} style={[styles.thumb, it.available === false && { opacity: 0.45 }]} />
@@ -757,7 +784,7 @@ export default function Owner() {
             <View style={{ gap: 8, marginTop: 8 }}>
               <Text style={styles.catHead}>Uncategorized</Text>
               {orphanItems.map((it) => (
-                <Pressable key={it.id} onPress={() => { setFormErr(""); setEditing(toDraft(it)); }} style={styles.itemRow}>
+                <Pressable key={it.id} onPress={() => { setFormErr(""); setEditing(toDraft(it, costs[it.id])); }} style={styles.itemRow}>
                   <Image source={{ uri: it.image || DEFAULT_IMAGE }} style={styles.thumb} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemName}>{it.name}</Text>
@@ -789,6 +816,13 @@ export default function Owner() {
               onChangeText={(v) => setEditing({ ...editing, priceStr: v, price: parseMoneyInput(v) })}
               keyboardType="decimal-pad"
               placeholder="0.00"
+            />
+            <Field
+              label="Cost to make (only you see this)"
+              value={editing.costStr}
+              onChangeText={(v) => setEditing({ ...editing, costStr: v })}
+              keyboardType="decimal-pad"
+              placeholder="Optional, for profit reports"
             />
             <Field
               label="Prep minutes"

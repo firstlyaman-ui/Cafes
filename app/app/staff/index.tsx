@@ -15,7 +15,7 @@ import { buildReceiptText, diningLabel } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { hapticMedium, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { CafeProfile, MenuItem, Order, OrderStatus } from "@/lib/types";
+import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod } from "@/lib/types";
 
 const FILTERS: (OrderStatus | "all")[] = ["all", "new", "preparing", "ready", "paid", "cancelled"];
 const OPEN: OrderStatus[] = ["new", "preparing", "ready"];
@@ -75,7 +75,7 @@ function Ticket({
   cafe: CafeProfile;
   currency: string;
   now: number;
-  onAdvance: (id: string, s: OrderStatus) => void;
+  onAdvance: (id: string, s: OrderStatus, paymentMethod?: PaymentMethod) => void;
   onReject: (id: string) => void;
   onUndo: (id: string) => void;
 }) {
@@ -83,7 +83,9 @@ function Ticket({
   const nxt = nextStatus(order.status);
   // Cash-first: only `new` still awaits cash; preparing/ready already approved.
   const due = order.status === "new";
-  const primary = nextStatusLabel(order.status, order.confirmCode);
+  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const primaryRaw = nextStatusLabel(order.status, order.confirmCode);
+  const primary = due && primaryRaw ? primaryRaw.replace(/^Cash received/, method === "cash" ? "Cash received" : method === "upi" ? "UPI received" : "Card paid") : primaryRaw;
   return (
     <View style={styles.ticket}>
       <View style={styles.ticketTop}>
@@ -114,10 +116,37 @@ function Ticket({
       ) : null}
       {order.status === "preparing" ? <PrepBar order={order} now={now} /> : null}
       <View style={styles.dueRow}>
-        <Text style={styles.dueLbl}>{due ? "CASH DUE" : order.status === "cancelled" ? "CANCELLED" : "CASH TAKEN"}</Text>
+        <Text style={styles.dueLbl}>
+          {due
+            ? "AMOUNT DUE"
+            : order.status === "cancelled"
+              ? "CANCELLED"
+              : order.paymentMethod === "upi"
+                ? "PAID BY UPI"
+                : order.paymentMethod === "card"
+                  ? "PAID BY CARD"
+                  : "CASH TAKEN"}
+        </Text>
         <Text style={styles.dueAmt}>{money(order.total, currency)}</Text>
       </View>
-      {due ? <CashCounter total={order.total} currency={currency} /> : null}
+      {due ? (
+        <View style={styles.payRow} accessibilityRole="radiogroup" accessibilityLabel="How the guest paid">
+          {(["cash", "upi", "card"] as PaymentMethod[]).map((m) => (
+            <Pressable
+              key={m}
+              onPress={() => setMethod(m)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: method === m }}
+              style={[styles.payChip, method === m && styles.payChipOn]}
+            >
+              <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
+                {m === "cash" ? "Cash" : m === "upi" ? "UPI" : "Card"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {due && method === "cash" ? <CashCounter total={order.total} currency={currency} /> : null}
       {nxt ? (
         <Btn
           label={primary || "Advance"}
@@ -125,7 +154,7 @@ function Ticket({
             confirmOnce(primary || "Confirm", "Are you sure?", () => {
               void hapticMedium();
               if (order.status === "new") playCashTaken();
-              onAdvance(order.id, nxt);
+              onAdvance(order.id, nxt, order.status === "new" ? method : undefined);
             });
           }}
           variant={order.status === "new" ? "gold" : "dark"}
@@ -412,9 +441,9 @@ export default function Staff() {
                     cafe={cafe}
                     currency={cur}
                     now={now}
-                    onAdvance={(id, s) => {
+                    onAdvance={(id, s, pm) => {
                       setActionErr("");
-                      void setOrderStatus(id, s).then((r) => {
+                      void setOrderStatus(id, s, pm).then((r) => {
                         if (!r.ok) setActionErr(`${id}: ${r.error}`);
                       });
                     }}
@@ -491,6 +520,20 @@ const styles = StyleSheet.create({
   dueRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 4, marginBottom: 4 },
   dueLbl: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.muted },
   dueAmt: { fontWeight: "800", fontSize: 16, color: colors.ink },
+  payRow: { flexDirection: "row", gap: 8, marginTop: 8 },
+  payChip: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  payChipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  payChipTxt: { fontWeight: "700", fontSize: 13, color: colors.ink },
+  payChipTxtOn: { color: colors.white },
   empty: { color: colors.muted, fontSize: 13, marginTop: 8 },
   barTrack: { height: 6, backgroundColor: colors.wash, borderRadius: 3, overflow: "hidden" },
   barFill: { height: 6, borderRadius: 3 },
