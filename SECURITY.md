@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Please report issues against the latest `main` branch of CafeQR.
+Please report issues against the latest `main` branch of Cafes.
 
 ## Reporting a vulnerability
 

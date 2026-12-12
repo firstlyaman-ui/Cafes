@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { Btn, Loading, Screen } from "@/components/ui";
-import { gstHalfLabel, isGstSplit, money, optionBlurb, tableLabel, taxLabel } from "@/lib/format";
+import { gstHalfLabel, isGstSplit, money, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
@@ -58,6 +58,8 @@ export default function OrderInvoice() {
   }
 
   const half = Math.round((order.tax / 2) * 100) / 100;
+  const rate = orderTaxRate(order, cafe.taxRate);
+  const paid = order.status !== "new" && order.status !== "cancelled";
 
   const printReceipt = () => {
     void hapticMedium();
@@ -75,7 +77,7 @@ export default function OrderInvoice() {
     <Screen maxWidth={560}>
       <View {...({ className: "no-print", dataSet: { noprint: "true" } } as any)} style={{ marginBottom: 16, gap: 10 }}>
         <Text style={styles.k}>Receipt</Text>
-        <Text style={styles.h}>Order invoice</Text>
+        <Text style={styles.h}>{cafe.gstin ? "Tax invoice" : "Receipt"}</Text>
         {Platform.OS === "web" ? <Btn label="Print" onPress={printReceipt} variant="gold" /> : null}
         <Btn label="Share on WhatsApp" onPress={() => void onShare()} variant="outline" />
         <Btn label="Back to order" href={`/order/${order.id}?confirm=${encodeURIComponent(order.confirmCode || "")}` as any} variant="outline" />
@@ -83,9 +85,13 @@ export default function OrderInvoice() {
 
       <View style={styles.receipt} accessibilityLabel="Printable receipt">
         <Text style={styles.cafe}>{cafe.name}</Text>
-        <Text style={styles.tag}>{cafe.tagline || "Cash · table QR ordering"}</Text>
+        {cafe.tagline ? <Text style={styles.tag}>{cafe.tagline}</Text> : null}
+        {cafe.address ? <Text style={styles.tag}>{cafe.address}</Text> : null}
+        {cafe.gstin ? <Text style={styles.tag}>GSTIN {cafe.gstin}</Text> : null}
+        <Text style={[styles.tag, styles.bold]}>{cafe.gstin ? "TAX INVOICE" : "RECEIPT"}</Text>
         <View style={styles.rule} />
-        <Row k="Order" v={order.id} bold />
+        {order.invoiceNo ? <Row k="Bill no." v={order.invoiceNo} bold /> : null}
+        <Row k="Order" v={order.id} bold={!order.invoiceNo} />
         <Row k="Table" v={tableLabel(order.table)} />
         <Row k="Type" v={diningLabel(order.diningOption)} />
         <Row k="Guest" v={order.guestName} />
@@ -111,12 +117,11 @@ export default function OrderInvoice() {
         <Row k="Subtotal" v={money(order.subtotal, cur)} />
         {(() => {
           const name = order.taxName || cafe.taxName || "Tax";
-          const rate = cafe.taxRate;
           if (isGstSplit(name, rate) && order.tax > 0) {
             return (
               <>
-                <Row k={`CGST (${gstHalfLabel(cafe.taxRate)})`} v={money(half, cur)} />
-                <Row k={`SGST (${gstHalfLabel(cafe.taxRate)})`} v={money(order.tax - half, cur)} />
+                <Row k={`CGST (${gstHalfLabel(rate)})`} v={money(half, cur)} />
+                <Row k={`SGST (${gstHalfLabel(rate)})`} v={money(order.tax - half, cur)} />
               </>
             );
           }
@@ -125,10 +130,22 @@ export default function OrderInvoice() {
         })()}
         <Row k="Total" v={money(order.total, cur)} bold />
         <View style={[styles.dueBox, { marginTop: 12 }]}>
-          <Text style={styles.dueLbl}>{order.payCash ? "CASH DUE" : "AMOUNT DUE"}</Text>
+          <Text style={styles.dueLbl}>
+            {paid
+              ? order.paymentMethod === "upi"
+                ? "PAID BY UPI"
+                : order.paymentMethod === "card"
+                  ? "PAID BY CARD"
+                  : "PAID IN CASH"
+              : order.status === "cancelled"
+                ? "CANCELLED"
+                : "AMOUNT DUE"}
+          </Text>
           <Text style={styles.dueAmt}>{money(order.total, cur)}</Text>
         </View>
-        <Text style={styles.foot}>Thank you · cash at the counter to start your order</Text>
+        {cafe.gstin && cur === "INR" ? <Text style={styles.foot}>Restaurant service · SAC 996331 · prices include no service charge</Text> : null}
+        {cafe.fssai ? <Text style={styles.foot}>FSSAI licence {cafe.fssai}</Text> : null}
+        <Text style={styles.foot}>{paid ? "Thank you, see you again" : "Pay at the counter to start your order"}</Text>
       </View>
     </Screen>
   );

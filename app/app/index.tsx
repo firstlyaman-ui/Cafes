@@ -35,7 +35,7 @@ export default function Landing() {
   const { ready, cafeList, apiOnline, refreshCafeList } = useStore();
 
   useEffect(() => {
-    trackPageview("/", "CafeQred landing");
+    trackPageview("/", "Cafes landing");
   }, []);
 
   useFocusEffect(
@@ -76,7 +76,7 @@ export default function Landing() {
       <MotionView entering={softFade(80)} style={styles.hero}>
         <Text style={styles.headline}>Replace paper menus{"\n"}with table QRs.</Text>
         <Text style={styles.lede}>
-          CafeQred — scan a table QR, order on your phone, pay cash at the counter.
+          Cafes — scan a table QR, order on your phone, pay cash at the counter.
         </Text>
       </MotionView>
 

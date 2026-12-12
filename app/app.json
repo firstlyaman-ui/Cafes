@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "CafeQred",
-    "slug": "cafeqred",
+    "name": "Cafes",
+    "slug": "cafes",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "cafeqred",
+    "scheme": "cafes",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
@@ -25,8 +25,8 @@
       "bundler": "metro",
       "output": "static",
       "favicon": "./assets/images/favicon.png",
-      "shortName": "CafeQred",
-      "name": "CafeQred"
+      "shortName": "Cafes",
+      "name": "Cafes"
     },
     "plugins": [
       "expo-router",

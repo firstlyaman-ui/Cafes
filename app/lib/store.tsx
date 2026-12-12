@@ -25,6 +25,9 @@ import type {
   Order,
   OrderStatus,
   PaymentMethod,
+  MenuLang,
+  ServiceCall,
+  ServiceCallKind,
 } from "./types";
 import { selectionsKey } from "./modifiers";
 import { OWNER_PIN, STAFF_PIN, surchargeDefaults } from "./types";
@@ -40,6 +43,8 @@ function errMsg(e: unknown, fallback = "Request failed"): string {
 
 // Same storage key the guest site always used, so carts and guest names survive the move to one site.
 const KEY = "cafeqr-customer-v2";
+/** Guest's menu language, kept apart so a menu reload never resets it. */
+const LANG_KEY = "cafes-lang";
 const DEFAULT_SLUG = "velvet-bean";
 
 function newClientKey(): string {
@@ -108,6 +113,11 @@ function mapApiCafe(c: {
   lastCallEndsAt?: number | null;
   upiId?: string;
   updatedAt?: number;
+  acceptOrders?: boolean;
+  gstin?: string;
+  fssai?: string;
+  reviewUrl?: string;
+  logoUrl?: string;
 }): CafeProfile {
   const currency = (c.currency === "INR" || c.currency === "NPR" || c.currency === "USD" ? c.currency : "USD") as CafeProfile["currency"];
   const taxRate =
@@ -154,6 +164,11 @@ function mapApiCafe(c: {
         ? null
         : Number(c.lastCallEndsAt),
     updatedAt: typeof c.updatedAt === "number" ? c.updatedAt : undefined,
+    acceptOrders: c.acceptOrders !== false,
+    gstin: c.gstin || "",
+    fssai: c.fssai || "",
+    reviewUrl: c.reviewUrl || "",
+    logoUrl: c.logoUrl || "",
   };
 }
 
@@ -170,6 +185,8 @@ function mapApiItem(i: {
   hasExtraShot: boolean;
   modifiers?: MenuItem["modifiers"];
   available?: boolean;
+  nameHi?: string | null;
+  descriptionHi?: string | null;
 }): MenuItem {
   return {
     id: i.id,
@@ -184,6 +201,8 @@ function mapApiItem(i: {
     hasExtraShot: i.hasExtraShot,
     modifiers: Array.isArray(i.modifiers) ? i.modifiers : [],
     available: i.available !== false,
+    nameHi: i.nameHi || "",
+    descriptionHi: i.descriptionHi || "",
   };
 }
 
@@ -212,6 +231,8 @@ function mapApiOrder(o: any): Order {
     updatedAt: Number(o.updatedAt) || undefined,
     paidAt: Number(o.paidAt) || undefined,
     paymentMethod: o.paymentMethod || undefined,
+    acceptedAt: Number(o.acceptedAt) || 0,
+    invoiceNo: o.invoiceNo || "",
   };
 }
 
@@ -275,6 +296,19 @@ interface Store extends Persist {
   setMustChangePassword: (v: boolean) => void;
   fetchGuestOrder: (id: string, confirm?: string) => Promise<{ ok: true; order: Order } | { ok: false; error: string; status?: number }>;
   rejectOrder: (id: string, reason?: string) => Promise<void>;
+  /** Staff accept a new order so the kitchen can start it. */
+  acceptOrder: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Guest asks for a waiter or the bill. */
+  callStaff: (table: string, kind: ServiceCallKind) => Promise<{ ok: true; again: boolean } | { ok: false; error: string }>;
+  /** Open calls from tables (staff board). */
+  calls: ServiceCall[];
+  refreshCalls: () => Promise<void>;
+  closeCall: (id: number) => Promise<void>;
+  /** Guest menu language. */
+  lang: MenuLang;
+  setLang: (l: MenuLang) => void;
+  /** Save a category's Hindi name. */
+  setCategoryHindi: (id: string, nameHi: string) => Promise<StoreResult>;
   cancelGuestOrder: (id: string, confirm?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   verifyOwnerPin: (pin: string) => Promise<boolean>;
   verifyStaffPin: (pin: string) => Promise<boolean>;
@@ -346,7 +380,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           cafeFromApiRef.current = true;
           return;
         } catch (e) {
-          console.warn("[cafeqred] loadCafe API failed", e);
+          console.warn("[cafes] loadCafe API failed", e);
         }
       }
       // offline / missing: velvet-bean local seed only
@@ -404,7 +438,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const full = data as Exclude<typeof data, { unchanged: true }>;
         applyCafePayload(slug, { ...mapApiCafe(full.cafe), bestsellers: full.bestsellers || [] }, full.categories, full.items.map(mapApiItem), false);
       } catch (e) {
-        console.warn("[cafeqred] menu check failed", e);
+        console.warn("[cafes] menu check failed", e);
       }
     },
     [loadCafe, applyCafePayload],
@@ -475,7 +509,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ordersCursorRef.current = { key, since: Math.max(0, newest - 2000) };
       setState((prev) => ({ ...prev, orders: cur ? mergeOrders(prev.orders, rows) : mergeOrders([], rows) }));
     } catch (e: any) {
-      console.warn("[cafeqred] refreshOrders failed", e);
+      console.warn("[cafes] refreshOrders failed", e);
       if (e?.code === "SESSION_EXPIRED") {
         setStaffOk(false);
         staffOkRef.current = false;
@@ -573,7 +607,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           await refreshCafeList();
           return { ok: true };
         } catch (e) {
-          console.warn("[cafeqred] saveCafe API failed", e);
+          console.warn("[cafes] saveCafe API failed", e);
           try {
             await loadCafe(s.cafeSlug);
             await refreshCafeList();
@@ -705,6 +739,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         hasExtraShot: !!item.hasExtraShot,
         modifiers: Array.isArray(item.modifiers) ? item.modifiers : [],
         available: item.available !== false,
+        nameHi: (item.nameHi || "").trim(),
+        descriptionHi: (item.descriptionHi || "").trim(),
       };
       // Cost goes to the server only when the owner set it; it never stays in the shared menu state.
       const body: Record<string, unknown> = { ...clean };
@@ -1004,7 +1040,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
         }
         if (!created) {
-          console.warn("[cafeqred] placeOrder failed", lastErr);
+          console.warn("[cafes] placeOrder failed", lastErr);
           if (isRetryable(lastErr)) {
             throw new Error(
               "Your order hasn't reached the cafe yet. Check your connection and tap Place order again. It won't be sent twice.",
@@ -1123,6 +1159,80 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }));
         }
       }
+    }
+  }, [patch]);
+
+  const acceptOrder = useCallback(async (id: string) => {
+    const prev = stateRef.current.orders.find((o) => o.id === id);
+    patch((s) => ({
+      ...s,
+      orders: s.orders.map((o) => (o.id === id ? { ...o, acceptedAt: Date.now() } : o)),
+    }));
+    if (!apiOnlineRef.current) return { ok: true as const };
+    try {
+      const updated = mapApiOrder(
+        await api.acceptOrderApi(stateRef.current.cafeSlug, id, staffPinRef.current),
+      );
+      patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
+      return { ok: true as const };
+    } catch (e) {
+      if (prev) patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? prev : o)) }));
+      return { ok: false as const, error: errMsg(e, "Could not accept the order") };
+    }
+  }, [patch]);
+
+  const [calls, setCalls] = useState<ServiceCall[]>([]);
+  const refreshCalls = useCallback(async () => {
+    if (!apiOnlineRef.current || !staffOkRef.current) return;
+    try {
+      const list = await api.listCallsApi(stateRef.current.cafeSlug, staffPinRef.current);
+      setCalls(Array.isArray(list) ? (list as ServiceCall[]) : []);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, []);
+  const closeCall = useCallback(async (id: number) => {
+    setCalls((c) => c.filter((x) => x.id !== id));
+    if (!apiOnlineRef.current) return;
+    try {
+      await api.closeCallApi(stateRef.current.cafeSlug, id, staffPinRef.current);
+    } catch (e) {
+      console.warn(e);
+      refreshCalls();
+    }
+  }, [refreshCalls]);
+  const callStaff = useCallback(async (table: string, kind: ServiceCallKind) => {
+    if (!apiOnlineRef.current) return { ok: false as const, error: "No connection. Please wave to the staff." };
+    try {
+      const r = await api.callStaffApi(stateRef.current.cafeSlug, table, kind);
+      return { ok: true as const, again: !!(r && r.again) };
+    } catch (e) {
+      return { ok: false as const, error: errMsg(e, "Could not reach the staff") };
+    }
+  }, []);
+
+  const [lang, setLangState] = useState<MenuLang>("en");
+  useEffect(() => {
+    AsyncStorage.getItem(LANG_KEY)
+      .then((v) => {
+        if (v === "hi" || v === "en") setLangState(v);
+      })
+      .catch(() => {});
+  }, []);
+  const setLang = useCallback((l: MenuLang) => {
+    setLangState(l);
+    AsyncStorage.setItem(LANG_KEY, l).catch(() => {});
+  }, []);
+
+  const setCategoryHindi = useCallback(async (id: string, nameHi: string): Promise<StoreResult> => {
+    const v = nameHi.trim();
+    patch((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, nameHi: v } : c)) }));
+    if (!apiOnlineRef.current) return { ok: true };
+    try {
+      await api.patchCategory(stateRef.current.cafeSlug, id, { nameHi: v }, ownerPinRef.current);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: errMsg(e, "Could not save the Hindi name") };
     }
   }, [patch]);
 
@@ -1334,6 +1444,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setOrderStatus,
       fetchGuestOrder,
       rejectOrder,
+      acceptOrder,
+      callStaff,
+      calls,
+      refreshCalls,
+      closeCall,
+      lang,
+      setLang,
+      setCategoryHindi,
       cancelGuestOrder,
       undoOrderStatus,
       authError,
@@ -1376,6 +1494,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setOrderStatus,
       fetchGuestOrder,
       rejectOrder,
+      acceptOrder,
+      callStaff,
+      calls,
+      refreshCalls,
+      closeCall,
+      lang,
+      setLang,
+      setCategoryHindi,
       cancelGuestOrder,
       undoOrderStatus,
       authError,
@@ -1386,6 +1512,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       loginWithCredentials,
       saveCafeCredentials,
       loadCafeCredentials,
+      setOwnerOk,
+      setStaffOk,
+      setOwnerPin,
+      setStaffPin,
     ],
   );
 

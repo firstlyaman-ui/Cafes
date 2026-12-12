@@ -1,10 +1,12 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { VegDot } from "@/components/GuestTools";
 import { AddBtn, Photo, Stepper, Tag } from "@/components/ui";
+import { itemDescription, itemName, t, vegKind } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { MenuItem } from "@/lib/types";
+import type { MenuItem, MenuLang } from "@/lib/types";
 
 export function ItemCard({
   item,
@@ -16,6 +18,7 @@ export function ItemCard({
   onDec,
   currency = "USD",
   bestseller = false,
+  lang = "en",
 }: {
   item: MenuItem;
   categoryName: string;
@@ -26,24 +29,26 @@ export function ItemCard({
   onDec: () => void;
   currency?: string;
   bestseller?: boolean;
+  lang?: MenuLang;
 }) {
   const soldOut = item.available === false;
+  const name = itemName(item, lang);
+  const desc = itemDescription(item, lang);
   return (
     <View style={[styles.card, soldOut && styles.soldCard]}>
       <Pressable
         onPress={soldOut ? undefined : onOpen}
         accessibilityRole="button"
-        accessibilityLabel={soldOut ? `${item.name} sold out` : item.name}
+        accessibilityLabel={soldOut ? `${name}, ${t(lang, "soldOut")}` : `${name}, ${money(item.price, currency)}`}
         disabled={soldOut}
         style={soldOut ? { opacity: 0.55 } : undefined}
       >
         <Photo uri={item.image} height={148}>
           <View style={styles.badges}>
-            {soldOut ? <Tag label="Sold out" dark /> : null}
+            {soldOut ? <Tag label={t(lang, "soldOut")} dark /> : null}
             {!soldOut && bestseller ? <Tag label="Bestseller" gold /> : null}
             {!soldOut && !bestseller && item.tags.includes("popular") ? <Tag label="Popular" gold /> : null}
-            {item.tags.includes("veg") ? <Tag label="Veg" /> : null}
-            {item.tags.includes("vegan") ? <Tag label="Vegan" dark /> : null}
+            {item.tags.includes("vegan") ? <Tag label={t(lang, "vegan")} dark /> : null}
             {item.tags.includes("gf") ? <Tag label="GF" /> : null}
           </View>
           <View style={styles.priceBadge}>
@@ -51,7 +56,7 @@ export function ItemCard({
           </View>
           {soldOut ? (
             <View style={styles.soldBanner}>
-              <Text style={styles.soldBannerTxt}>SOLD OUT</Text>
+              <Text style={styles.soldBannerTxt}>{t(lang, "soldOut").toUpperCase()}</Text>
             </View>
           ) : (
             <View style={styles.prep}>
@@ -60,10 +65,15 @@ export function ItemCard({
           )}
         </Photo>
         <View style={styles.body}>
-          <Text style={[styles.name, soldOut && { color: colors.muted }]}>{item.name.toUpperCase()}</Text>
-          <Text style={styles.desc} numberOfLines={2}>
-            {item.description}
-          </Text>
+          <View style={styles.nameRow}>
+            <VegDot kind={vegKind(item)} />
+            <Text style={[styles.name, { flex: 1 }, soldOut && { color: colors.muted }]}>{lang === "hi" ? name : name.toUpperCase()}</Text>
+          </View>
+          {desc ? (
+            <Text style={styles.desc} numberOfLines={2}>
+              {desc}
+            </Text>
+          ) : null}
         </View>
       </Pressable>
       <View style={[styles.foot, { paddingHorizontal: 12, paddingBottom: 12 }]}>
@@ -72,7 +82,7 @@ export function ItemCard({
           {!soldOut && (item.hasMilk || item.hasExtraShot) ? "  ·  OPTIONS" : ""}
         </Text>
         {soldOut ? (
-          <Text style={styles.soldFoot}>SOLD OUT</Text>
+          <Text style={styles.soldFoot}>{t(lang, "soldOut").toUpperCase()}</Text>
         ) : qty > 0 ? (
           <Stepper qty={qty} onDec={onDec} onInc={onInc} />
         ) : (
@@ -87,6 +97,7 @@ export function ItemCard({
 }
 
 const styles = StyleSheet.create({
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   card: {
     backgroundColor: colors.white,
     borderWidth,

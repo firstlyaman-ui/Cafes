@@ -1,6 +1,6 @@
 /**
  * Short chimes made with the Web Audio API (no sound files), merged in from
- * the CafeQR AI Studio app. Web only; does nothing on native or if the
+ * the old AI Studio app. Web only; does nothing on native or if the
  * browser blocks audio before the first tap.
  */
 import { Platform } from "react-native";

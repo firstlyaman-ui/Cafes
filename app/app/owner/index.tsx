@@ -22,7 +22,7 @@ import {
   parseModifiers,
 } from "@/lib/modifiers";
 
-const TAGS: DietaryTag[] = ["popular", "veg", "vegan", "gf"];
+const TAGS: DietaryTag[] = ["popular", "veg", "vegan", "nonveg", "gf"];
 const DEFAULT_IMAGE =
   "https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80";
 
@@ -62,6 +62,7 @@ export default function Owner() {
     items,
     addCategory,
     renameCategory,
+    setCategoryHindi,
     deleteCategory,
     upsertItem,
     deleteItem,
@@ -93,6 +94,12 @@ export default function Owner() {
   const [currency, setCurrency] = useState<string>(cafe.currency || "USD");
   const [taxName, setTaxName] = useState(cafe.taxName || "Tax");
   const [upiId, setUpiId] = useState(cafe.upiId || "");
+  const [acceptOn, setAcceptOn] = useState(cafe.acceptOrders !== false);
+  const [gstin, setGstin] = useState(cafe.gstin || "");
+  const [fssai, setFssai] = useState(cafe.fssai || "");
+  const [reviewUrl, setReviewUrl] = useState(cafe.reviewUrl || "");
+  const [logoUrl, setLogoUrl] = useState(cafe.logoUrl || "");
+  const [catHi, setCatHi] = useState<Record<string, string>>({});
   const [taxPct, setTaxPct] = useState(
     String(Math.round((Number(cafe.taxRate) || 0.08) * 10000) / 100),
   );
@@ -160,6 +167,11 @@ export default function Owner() {
     setCurrency(cafe.currency || "USD");
     setTaxName(cafe.taxName || "Tax");
     setUpiId(cafe.upiId || "");
+    setAcceptOn(cafe.acceptOrders !== false);
+    setGstin(cafe.gstin || "");
+    setFssai(cafe.fssai || "");
+    setReviewUrl(cafe.reviewUrl || "");
+    setLogoUrl(cafe.logoUrl || "");
     setTaxPct(String(Math.round((Number(cafe.taxRate) || 0.08) * 10000) / 100));
     setAccent(cafe.accentColor);
   }, [cafe]);
@@ -186,7 +198,7 @@ export default function Owner() {
     return (
       <LoginGate
         role="owner"
-        title="CafeQred owner sign-in"
+        title="Cafes owner sign-in"
         onLogin={async (input) => {
           const r = await loginWithCredentials({ role: "owner", ...input });
           if (r.ok) {
@@ -225,6 +237,11 @@ export default function Owner() {
         taxName: taxName.trim() || "Tax",
         taxRate: rate,
         upiId: upiId.trim(),
+        acceptOrders: acceptOn,
+        gstin: gstin.trim().toUpperCase(),
+        fssai: fssai.replace(/\s/g, ""),
+        reviewUrl: reviewUrl.trim(),
+        logoUrl: logoUrl.trim(),
         headerMessages: msgs,
         guestStatusEnabled: guestStatusOn,
         lastCallEnabled: lastCallOn,
@@ -488,6 +505,19 @@ export default function Owner() {
                       on={orderingOn}
                       onPress={() => setOrderingOn((v) => !v)}
                     />
+                    <Toggle
+                      label={acceptOn ? "Staff accept each order · on" : "Staff accept each order · off"}
+                      on={acceptOn}
+                      onPress={() => setAcceptOn((v) => !v)}
+                    />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      When on, a new order waits on the staff board until someone taps Accept, and the guest sees that it was accepted.
+                    </Text>
+                    <Field label="Logo image link (https)" value={logoUrl} onChangeText={setLogoUrl} placeholder="https://…" autoCapitalize="none" />
+                    <Field label="Google review link (https)" value={reviewUrl} onChangeText={setReviewUrl} placeholder="https://g.page/r/…" autoCapitalize="none" />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      Guests see a Rate us on Google button once their order is ready.
+                    </Text>
                   </View>
                 ),
               },
@@ -556,6 +586,8 @@ export default function Owner() {
                       placeholder="13"
                       keyboardType="decimal-pad"
                     />
+                    <Field label="GSTIN (on the bill)" value={gstin} onChangeText={setGstin} placeholder="09ABCDE1234F1Z5" autoCapitalize="characters" />
+                    <Field label="FSSAI licence number" value={fssai} onChangeText={setFssai} placeholder="14 digits" keyboardType="number-pad" />
                     <Field
                       label="UPI ID for guest payments"
                       value={upiId}
@@ -662,7 +694,8 @@ export default function Owner() {
             const draft = catDrafts[c.id] ?? c.name;
             const dirty = draft.trim() !== c.name;
             return (
-              <View key={c.id} style={styles.catRow}>
+              <View key={c.id} style={{ gap: 6 }}>
+              <View style={styles.catRow}>
                 <Field
                   value={draft}
                   onChangeText={(v) => setCatDrafts((d) => ({ ...d, [c.id]: v }))}
@@ -701,6 +734,21 @@ export default function Owner() {
                 <Pressable onPress={() => confirmDeleteCategory(c.id, c.name)} style={styles.kill} disabled={busy}>
                   <Text style={styles.killTxt}>Delete</Text>
                 </Pressable>
+              </View>
+              <Field
+                placeholder="Hindi name (optional)"
+                accessibilityLabel={`Hindi name for ${c.name}`}
+                value={catHi[c.id] ?? c.nameHi ?? ""}
+                onChangeText={(v) => setCatHi((d) => ({ ...d, [c.id]: v }))}
+                onBlur={() => {
+                  const v = catHi[c.id];
+                  if (v === undefined || v.trim() === (c.nameHi || "")) return;
+                  void setCategoryHindi(c.id, v).then((r) => {
+                    if (r.ok) flashMsg("ok", "Hindi name saved.");
+                    else flashMsg("err", r.error);
+                  });
+                }}
+              />
               </View>
             );
           })}
@@ -821,6 +869,17 @@ export default function Owner() {
               label="Description"
               value={editing.description}
               onChangeText={(v) => setEditing({ ...editing, description: v })}
+              multiline
+            />
+            <Field
+              label="Hindi name (optional)"
+              value={editing.nameHi || ""}
+              onChangeText={(v) => setEditing({ ...editing, nameHi: v })}
+            />
+            <Field
+              label="Hindi description (optional)"
+              value={editing.descriptionHi || ""}
+              onChangeText={(v) => setEditing({ ...editing, descriptionHi: v })}
               multiline
             />
             <Field

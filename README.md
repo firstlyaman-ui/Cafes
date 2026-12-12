@@ -1,4 +1,4 @@
-# CafeQR / CafeQred
+# Cafes
 
 Open-source **QR table menu + cash ordering** for small cafés.
 
@@ -113,13 +113,13 @@ Owner and staff PIN for seeded demos (Velvet Bean / Spice Lane / Himalayan Beans
 
 This repo is now the single home for the café projects:
 
-- **cafe-** (Google AI Studio prototype, React + Vite + Firebase): its kitchen timers, cash counter, receipts, sales summary, order chime and AI menu scanner were rebuilt here on CafeQred's own API and screens. Firebase and the client-side Gemini key were not carried over; the AI call now runs on the API so the key stays secret.
-- **cafeqr-qr-kit** (TypeScript QR URL + SVG toolkit): moved to `packages/qr-kit/` with its own `package.json` and tests.
+- **cafe-** (Google AI Studio prototype, React + Vite + Firebase): its kitchen timers, cash counter, receipts, sales summary, order chime and AI menu scanner were rebuilt here on Cafes's own API and screens. Firebase and the client-side Gemini key were not carried over; the AI call now runs on the API so the key stays secret.
+- **cafes-qr-kit** (TypeScript QR URL + SVG toolkit): moved to `packages/qr-kit/` with its own `package.json` and tests.
 
 ## Layout
 
 ```
-CafeQred/
+Cafes/
   api/              Express API + SQLite / Postgres
   app/              Expo Router app (customer, staff, owner builds)
   packages/qr-kit/  QR URL + SVG toolkit and CLI
@@ -143,7 +143,7 @@ Web build command (all three): `npx expo export --platform web` (Metro reads `EX
 
 ```bash
 # Customer (root .vercel → cafeqred)
-cd /path/to/CafeQred
+cd /path/to/Cafes
 npx vercel --prod --yes --scope aman-42f1
 
 # API (swap .vercel → cafeqr-api)

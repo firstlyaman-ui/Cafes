@@ -1,15 +1,15 @@
-# cafeqr-qr-kit
+# cafes-qr-kit
 
-Tiny TypeScript companion toolkit for **[CafeQR](https://github.com/firstlyaman-ui/cafeqr)** guest table URLs and printable QR helpers.
+Tiny TypeScript companion toolkit for **[Cafes](https://github.com/firstlyaman-ui/Cafes)** guest table URLs and printable QR helpers.
 
-CafeQR itself is the Expo app + API. This package only builds and parses the guest paths CafeQR already uses (`/c/{slug}/t/{table}`), plus an optional SVG QR helper via the `qrcode` peer dependency.
+Cafes itself is the Expo app + API. This package only builds and parses the guest paths Cafes already uses (`/c/{slug}/t/{table}`), plus an optional SVG QR helper via the `qrcode` peer dependency.
 
 Live demo: [https://cafeqred.vercel.app](https://cafeqred.vercel.app)
 
 ## Install
 
 ```bash
-npm install @firstlyaman-ui/cafeqr-qr-kit
+npm install @firstlyaman-ui/cafes-qr-kit
 ```
 
 Optional QR SVG support:
@@ -23,7 +23,7 @@ npm install qrcode
 ### `buildGuestUrl({ customerOrigin, slug, table })`
 
 ```ts
-import { buildGuestUrl } from "@firstlyaman-ui/cafeqr-qr-kit";
+import { buildGuestUrl } from "@firstlyaman-ui/cafes-qr-kit";
 
 buildGuestUrl({
   customerOrigin: "https://cafeqred.vercel.app",
@@ -36,7 +36,7 @@ buildGuestUrl({
 ### `parseGuestPath(pathname)`
 
 ```ts
-import { parseGuestPath } from "@firstlyaman-ui/cafeqr-qr-kit";
+import { parseGuestPath } from "@firstlyaman-ui/cafes-qr-kit";
 
 parseGuestPath("/c/velvet-bean/t/04");
 // → { slug: "velvet-bean", table: "04" }
@@ -58,7 +58,7 @@ Also accepts a full URL; the pathname is extracted first.
 Requires peer dependency `qrcode`. Returns an SVG string for printable table stickers.
 
 ```ts
-import { buildGuestUrl, guestUrlToSvg } from "@firstlyaman-ui/cafeqr-qr-kit";
+import { buildGuestUrl, guestUrlToSvg } from "@firstlyaman-ui/cafes-qr-kit";
 
 const url = buildGuestUrl({
   customerOrigin: "https://cafeqred.vercel.app",
@@ -75,10 +75,10 @@ Without `qrcode` installed, call `guestUrlToSvg` and you get a clear install err
 After build (or via `npx` once published):
 
 ```bash
-npx @firstlyaman-ui/cafeqr-qr-kit --slug velvet-bean --table 4 --origin https://cafeqred.vercel.app
+npx @firstlyaman-ui/cafes-qr-kit --slug velvet-bean --table 4 --origin https://cafeqred.vercel.app
 # https://cafeqred.vercel.app/c/velvet-bean/t/04
 
-npx @firstlyaman-ui/cafeqr-qr-kit --parse /c/velvet-bean/t/04
+npx @firstlyaman-ui/cafes-qr-kit --parse /c/velvet-bean/t/04
 # {"slug":"velvet-bean","table":"04"}
 ```
 
@@ -98,7 +98,7 @@ npm test
 
 ## Related
 
-- App: [firstlyaman-ui/cafeqr](https://github.com/firstlyaman-ui/cafeqr)
+- App: [firstlyaman-ui/cafeqr](https://github.com/firstlyaman-ui/Cafes)
 - Demo: [cafeqred.vercel.app](https://cafeqred.vercel.app)
 
 ## License

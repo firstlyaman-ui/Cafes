@@ -211,6 +211,7 @@ function mapOrder(row) {
     cancelledAt: Number(row.cancelled_at) || 0,
     // 0 while the order waits for staff to accept it.
     acceptedAt: Number(row.accepted_at) || 0,
+    invoiceNo: row.invoice_no || "",
   };
 }
 
@@ -416,7 +417,7 @@ function nid(prefix) {
 function parseCorsOrigins() {
   const raw =
     process.env.CORS_ORIGINS ||
-    "https://cafeqred.vercel.app,https://cafeqred-owner.vercel.app,https://cafeqred-staff.vercel.app,https://cafeqred-api.vercel.app,https://cafeqr-five.vercel.app,https://cafeqr-staff.vercel.app,https://cafeqr-owner.vercel.app,https://cafeqr-api.vercel.app,http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081";
+    "https://cafes.vercel.app,https://cafeqred.vercel.app,https://cafeqred-owner.vercel.app,https://cafeqred-staff.vercel.app,https://cafeqred-api.vercel.app,https://cafeqr-five.vercel.app,https://cafeqr-staff.vercel.app,https://cafeqr-owner.vercel.app,https://cafeqr-api.vercel.app,http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081";
   return raw
     .split(",")
     .map((s) => s.trim())
@@ -466,7 +467,7 @@ async function hashPlainPins(store) {
       if (Object.keys(fields).length) await store.updateCafeCredentials(cafe.id, fields);
     }
   } catch (e) {
-    console.warn("[cafeqred] PIN upgrade skipped:", e?.message || e);
+    console.warn("[cafes] PIN upgrade skipped:", e?.message || e);
   }
 }
 
@@ -483,7 +484,8 @@ async function createApp() {
       origin(origin, cb) {
         if (!origin) return cb(null, true);
         if (origins.includes("*") || origins.includes(origin)) return cb(null, true);
-        if (/^https:\/\/cafeqred?[a-z0-9-]*\.vercel\.app$/.test(origin) || /^https:\/\/cafeqr[a-z0-9-]*\.vercel\.app$/.test(origin)) return cb(null, true);
+        // Branch previews of this team's cafes site only, not any *.vercel.app name.
+        if (/^https:\/\/(cafes|cafeqred)-(git-[a-z0-9-]+|[a-z0-9]{9})-aman-42f1\.vercel\.app$/.test(origin)) return cb(null, true);
         return cb(null, false);
       },
       credentials: false,
@@ -504,19 +506,19 @@ async function createApp() {
         driver: store.driver,
         version: String(VERSION).slice(0, 40),
         time: Date.now(),
-        service: "cafeqred-api",
+        service: "cafes-api",
       });
     })
   );
 
   app.get("/version", (_req, res) => {
-    res.json({ version: String(VERSION).slice(0, 40), service: "cafeqred-api", driver: store.driver });
+    res.json({ version: String(VERSION).slice(0, 40), service: "cafes-api", driver: store.driver });
   });
 
   app.get("/", (_req, res) => {
     res.json({
       ok: true,
-      service: "cafeqred-api",
+      service: "cafes-api",
       health: "/health",
       docs: "GET /health · GET /version · GET /cafes · GET /cafes/:slug · POST /cafes/:slug/menu/scan (owner)",
     });
@@ -1419,6 +1421,11 @@ async function createApp() {
         ...stamps,
       }, current);
       if (!updated) return orderChanged(res);
+      // Payment taken: the order gets its GST bill number now.
+      if (current === "new") {
+        await store.assignInvoiceNo(row.id, cafe.id, cafe.slug, now);
+        return res.json(mapOrder(await store.getOrder(row.id, cafe.id)));
+      }
       res.json(mapOrder(updated));
     })
   );
@@ -1495,7 +1502,7 @@ async function createApp() {
       }
       const tableNo = String(n).padStart(2, "0");
       const { call, created } = await store.openServiceCall(cafe.id, tableNo, kind, Date.now());
-      res.status(created ? 201 : 200).json(mapCall(call));
+      res.status(created ? 201 : 200).json({ ...mapCall(call), again: !created });
     })
   );
 
@@ -1618,7 +1625,7 @@ async function createApp() {
 async function main() {
   const app = await createApp();
   app.listen(PORT, () => {
-    console.log(`CafeQred API listening on http://localhost:${PORT}`);
+    console.log(`Cafes API listening on http://localhost:${PORT}`);
     console.log(`Health: GET /health · Cafes: GET /cafes · Demo: GET /cafes/velvet-bean`);
   });
 }

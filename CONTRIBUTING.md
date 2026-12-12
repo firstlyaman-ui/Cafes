@@ -1,6 +1,6 @@
-# Contributing to CafeQR
+# Contributing to Cafes
 
-Thanks for interest in improving CafeQR (CafeQred).
+Thanks for interest in improving Cafes.
 
 ## Ways to help
 

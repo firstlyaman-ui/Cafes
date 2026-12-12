@@ -1,7 +1,7 @@
 import { Platform, Share } from "react-native";
 
 import { customerTableUrl } from "./appRole";
-import { gstHalfLabel, isGstSplit, money, optionBlurb, tableLabel, taxLabel } from "./format";
+import { gstHalfLabel, isGstSplit, money, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "./format";
 import type { CafeProfile, MenuItem, Order } from "./types";
 
 export function diningLabel(opt?: string): string {
@@ -16,6 +16,8 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
   const cur = cafe.currency || "USD";
   const lines = [
     cafe.name,
+    ...(cafe.gstin ? [`GSTIN ${cafe.gstin}`] : []),
+    ...(order.invoiceNo ? [`Bill no. ${order.invoiceNo}`] : []),
     `Order ${order.id}`,
     tableLabel(order.table),
     `Guest: ${order.guestName}`,
@@ -30,7 +32,7 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
     `Subtotal  ${money(order.subtotal, cur)}`,
   ];
   const name = order.taxName || cafe.taxName || "Tax";
-  const rate = cafe.taxRate;
+  const rate = orderTaxRate(order, cafe.taxRate);
   if (isGstSplit(name, rate) && order.tax > 0) {
     const half = Math.round((order.tax / 2) * 100) / 100;
     const h = gstHalfLabel(rate);
@@ -40,8 +42,9 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
     lines.push(`${taxLabel(name, rate)}  ${money(order.tax, cur)}`);
   }
   lines.push(`Total  ${money(order.total, cur)}`);
-  if (order.payCash) lines.push("Cash due at counter");
+  if (order.status === "new") lines.push("Pay at the counter");
   if (order.notes) lines.push(`Note: ${order.notes}`);
+  if (cafe.fssai) lines.push(`FSSAI licence ${cafe.fssai}`);
   if (cafe.slug) {
     lines.push("");
     lines.push(`Order again: ${customerTableUrl(cafe.slug, order.table || "01")}`);
@@ -58,7 +61,7 @@ export async function shareReceipt(cafe: CafeProfile, order: Order, menu: MenuIt
     return;
   }
   try {
-    await Share.share({ message: text, title: `CafeQred ${order.id}` });
+    await Share.share({ message: text, title: `${cafe.name} ${order.id}` });
   } catch {
     /* cancelled */
   }

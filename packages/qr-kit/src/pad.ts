@@ -1,4 +1,4 @@
-/** Normalize a table id to CafeQR's two-digit form (e.g. "4" → "04"). */
+/** Normalize a table id to Cafes's two-digit form (e.g. "4" → "04"). */
 export function padTable(table: string | number): string {
   const digits = String(table).replace(/\D/g, "");
   return digits.padStart(2, "0") || "01";

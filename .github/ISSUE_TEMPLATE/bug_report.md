@@ -1,6 +1,6 @@
 ---
 name: Bug report
-description: Something broken in CafeQR / CafeQred
+description: Something broken in Cafes
 title: "[bug] "
 labels: ["bug"]
 ---

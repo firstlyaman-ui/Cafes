@@ -24,6 +24,9 @@ export const colors = {
   white: "#FFFFFF",
   paper: "#FBF8F1",
   overlay: "rgba(28,25,23,0.45)",
+  success: "#15803D",
+  veg: "#15803D",
+  nonVeg: "#9A3412",
 };
 
 /** Font families. On the web the page loads DM Sans and Fraunces; phones use their system faces. */

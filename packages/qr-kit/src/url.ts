@@ -1,7 +1,7 @@
 import { normalizeSlug, padTable } from "./pad.js";
 
 export type GuestUrlInput = {
-  /** Origin of the CafeQR customer app, e.g. https://cafeqred.vercel.app */
+  /** Origin of the Cafes customer app, e.g. https://cafeqred.vercel.app */
   customerOrigin: string;
   /** Cafe slug, e.g. velvet-bean */
   slug: string;
@@ -15,7 +15,7 @@ export type GuestPathParts = {
 };
 
 /**
- * Build a CafeQR guest table URL:
+ * Build a Cafes guest table URL:
  * `{origin}/c/{slug}/t/{table}` with table zero-padded to 2 digits.
  */
 export function buildGuestUrl(input: GuestUrlInput): string {
@@ -42,7 +42,7 @@ export function buildGuestPath(slug: string, table: string | number): string {
 const GUEST_PATH_RE = /^\/c\/([a-z0-9-]+)\/t\/(\d{1,4})\/?$/i;
 
 /**
- * Parse a CafeQR guest pathname into `{ slug, table }` (table padded).
+ * Parse a Cafes guest pathname into `{ slug, table }` (table padded).
  * Returns null if the path is not a guest table route.
  */
 export function parseGuestPath(pathname: string): GuestPathParts | null {

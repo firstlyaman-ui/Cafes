@@ -18,13 +18,13 @@ export interface ModifierSelection {
   optionId: string;
 }
 
-export type DietaryTag = "popular" | "veg" | "vegan" | "gf";
+export type DietaryTag = "popular" | "veg" | "vegan" | "gf" | "nonveg";
 
 export type MilkOption = "whole" | "oat" | "almond" | "skim";
 
 export type OrderStatus = "new" | "preparing" | "ready" | "paid" | "cancelled";
 
-export type DietaryFilter = "all" | "veg" | "vegan" | "gf";
+export type DietaryFilter = "all" | "veg" | "nonveg" | "vegan" | "gf";
 
 export type CurrencyCode = "USD" | "INR" | "NPR";
 
@@ -63,11 +63,23 @@ export interface CafeProfile {
   lastCallEndsAt: number | null;
   /** Epoch ms; bumps on profile/menu changes for guest live refresh */
   updatedAt?: number;
+  /** Staff accept each new order before the kitchen starts it (on by default). */
+  acceptOrders?: boolean;
+  /** GST registration number, printed on the bill. */
+  gstin?: string;
+  /** FSSAI licence number, shown on the menu and the bill. */
+  fssai?: string;
+  /** The cafe's Google review page, offered to happy guests. */
+  reviewUrl?: string;
+  /** Logo image (https link). */
+  logoUrl?: string;
 }
 
 export interface MenuCategory {
   id: string;
   name: string;
+  /** Hindi name; guests who pick हिंदी see it, else the English name. */
+  nameHi?: string;
   sort: number;
 }
 
@@ -76,6 +88,8 @@ export interface MenuItem {
   categoryId: string;
   name: string;
   description: string;
+  nameHi?: string;
+  descriptionHi?: string;
   price: number;
   prepMinutes: number;
   tags: DietaryTag[];
@@ -138,6 +152,10 @@ export interface Order {
   canUndoUntil?: number;
   cancelReason?: string;
   cancelledBy?: string;
+  /** 0 or missing while the order waits for staff to accept it. */
+  acceptedAt?: number;
+  /** GST bill number, given when payment is taken, e.g. VB/26-27/00042. */
+  invoiceNo?: string;
   updatedAt?: number;
   /** When staff took payment, and how. */
   paidAt?: number;
@@ -182,3 +200,15 @@ export const MILK_LABELS: Record<MilkOption, string> = {
   almond: "Almond milk",
   skim: "Skim milk",
 };
+
+export type ServiceCallKind = "waiter" | "bill";
+
+export interface ServiceCall {
+  id: number;
+  table: string;
+  kind: ServiceCallKind;
+  createdAt: number;
+  doneAt: number;
+}
+
+export type MenuLang = "en" | "hi";

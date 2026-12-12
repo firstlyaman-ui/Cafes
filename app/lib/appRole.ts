@@ -1,6 +1,6 @@
 /**
  * Build-time app role.
- * "all" is the one CafeQred site: guest menu, staff board (/staff) and owner
+ * "all" is the one Cafes site: guest menu, staff board (/staff) and owner
  * setup (/owner) on one address. "staff" and "owner" are the old separate
  * sites; they now only forward visitors to the same page on the one site.
  */

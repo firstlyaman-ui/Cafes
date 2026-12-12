@@ -47,7 +47,7 @@ export function QrImage({
     <View style={[styles.card, { borderColor: colors.ink }]} {...({ className: "qr-sheet" } as any)}>
       <View style={[styles.bar, { backgroundColor: accent }]} />
       {cafeName ? <Text style={styles.cafe}>{cafeName.toUpperCase()}</Text> : null}
-      <Text style={styles.brand}>CafeQred</Text>
+      <Text style={styles.brand}>Cafes</Text>
       <Text style={styles.scan}>Scan to order</Text>
       {caption ? <Text style={styles.table}>{caption}</Text> : null}
       {uri ? (

@@ -15,7 +15,53 @@ import { buildReceiptText, diningLabel } from "@/lib/share";
 import { useStore } from "@/lib/store";
 import { hapticMedium, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
-import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod } from "@/lib/types";
+import type { CafeProfile, MenuItem, Order, OrderStatus, PaymentMethod, ServiceCall } from "@/lib/types";
+import { optionBlurb } from "@/lib/format";
+
+/** Kitchen ticket: what to make, for which table, with options and the guest's note. No prices. */
+function kitchenTicketText(cafe: CafeProfile, order: Order, menu: MenuItem[]): string {
+  const lines = [
+    `KITCHEN TICKET  ${order.id}`,
+    `${tableLabel(order.table)} · ${diningLabel(order.diningOption)}`,
+    new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    "------------------------------",
+  ];
+  for (const l of order.items) {
+    const item = menu.find((i) => i.id === l.itemId);
+    lines.push(`${l.qty} x ${l.name}`);
+    const blurb = item ? optionBlurb({ milk: l.milk, extraShot: l.extraShot, selections: l.selections, item }, undefined, cafe) : "";
+    if (blurb) lines.push(`    ${blurb}`);
+  }
+  if (order.notes) {
+    lines.push("------------------------------", `NOTE: ${order.notes}`);
+  }
+  return lines.join("\n");
+}
+
+function minsAgo(ts: number, now: number) {
+  const m = Math.max(0, Math.floor((now - ts) / 60000));
+  return m < 1 ? "just now" : `${m} min ago`;
+}
+
+/** Tables asking for a waiter or the bill. */
+function CallsBanner({ calls, now, onDone }: { calls: ServiceCall[]; now: number; onDone: (id: number) => void }) {
+  if (!calls.length) return null;
+  return (
+    <View style={styles.calls} accessibilityLiveRegion="polite">
+      <Text style={styles.callsH}>TABLES ASKING · {calls.length}</Text>
+      {calls.map((c) => (
+        <View key={c.id} style={styles.callRow}>
+          <Text style={styles.callTxt}>
+            {tableLabel(c.table)} · {c.kind === "bill" ? "wants the bill" : "wants a waiter"} · {minsAgo(c.createdAt, now)}
+          </Text>
+          <Pressable onPress={() => onDone(c.id)} style={styles.callDone} accessibilityRole="button" accessibilityLabel={`Done, ${tableLabel(c.table)}`}>
+            <Text style={styles.callDoneTxt}>Done</Text>
+          </Pressable>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 const FILTERS: (OrderStatus | "all")[] = ["all", "new", "preparing", "ready", "paid", "cancelled"];
 const OPEN: OrderStatus[] = ["new", "preparing", "ready"];
@@ -68,6 +114,7 @@ function Ticket({
   onAdvance,
   onReject,
   onUndo,
+  onAccept,
   menu,
 }: {
   order: Order;
@@ -78,7 +125,9 @@ function Ticket({
   onAdvance: (id: string, s: OrderStatus, paymentMethod?: PaymentMethod) => void;
   onReject: (id: string) => void;
   onUndo: (id: string) => void;
+  onAccept: (id: string) => void;
 }) {
+  const waitingAccept = order.status === "new" && !order.acceptedAt;
   const canUndo = !!order.canUndoUntil && order.canUndoUntil > now;
   const nxt = nextStatus(order.status);
   // Cash-first: only `new` still awaits cash; preparing/ready already approved.
@@ -115,6 +164,29 @@ function Ticket({
         <Text style={styles.notes}>{order.cancelReason}</Text>
       ) : null}
       {order.status === "preparing" ? <PrepBar order={order} now={now} /> : null}
+      {waitingAccept ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.acceptHint}>New order. Accept it so the guest knows you have it.</Text>
+          <Btn
+            label="Accept order"
+            variant="gold"
+            onPress={() => {
+              void hapticMedium();
+              onAccept(order.id);
+            }}
+          />
+          <Btn
+            label="Reject"
+            variant="outline"
+            onPress={() =>
+              confirmOnce("Reject order", "The guest will see that the cafe couldn't take it.", () => {
+                void hapticMedium();
+                onReject(order.id);
+              })
+            }
+          />
+        </View>
+      ) : null}
       <View style={styles.dueRow}>
         <Text style={styles.dueLbl}>
           {due
@@ -129,7 +201,7 @@ function Ticket({
         </Text>
         <Text style={styles.dueAmt}>{money(order.total, currency)}</Text>
       </View>
-      {due ? (
+      {due && !waitingAccept ? (
         <View style={styles.payRow} accessibilityRole="radiogroup" accessibilityLabel="How the guest paid">
           {(["cash", "upi", "card"] as PaymentMethod[]).map((m) => (
             <Pressable
@@ -146,8 +218,8 @@ function Ticket({
           ))}
         </View>
       ) : null}
-      {due && method === "cash" ? <CashCounter total={order.total} currency={currency} /> : null}
-      {nxt ? (
+      {due && !waitingAccept && method === "cash" ? <CashCounter total={order.total} currency={currency} /> : null}
+      {nxt && !waitingAccept ? (
         <Btn
           label={primary || "Advance"}
           onPress={() => {
@@ -158,6 +230,17 @@ function Ticket({
             });
           }}
           variant={order.status === "new" ? "gold" : "dark"}
+        />
+      ) : null}
+      {Platform.OS === "web" && !waitingAccept && (order.status === "new" || order.status === "preparing") ? (
+        <Btn
+          label="Print kitchen ticket"
+          variant="outline"
+          onPress={() => {
+            if (!printReceiptText(`Kitchen ${order.id}`, kitchenTicketText(cafe, order, menu))) {
+              window.alert("Allow pop-ups for this site to print tickets.");
+            }
+          }}
         />
       ) : null}
       {Platform.OS === "web" && order.status !== "new" && order.status !== "cancelled" ? (
@@ -181,7 +264,7 @@ function Ticket({
           }}
         />
       ) : null}
-      {OPEN.includes(order.status) ? (
+      {OPEN.includes(order.status) && !waitingAccept ? (
         <Btn
           label="Cancel"
           variant="outline"
@@ -214,6 +297,10 @@ export default function Staff() {
     setOrderStatus,
     undoOrderStatus,
     rejectOrder,
+    acceptOrder,
+    calls,
+    refreshCalls,
+    closeCall,
     loadCafe,
     refreshOrders,
     refreshCafeList,
@@ -245,6 +332,19 @@ export default function Staff() {
     if (fresh && soundOn && staffOk) playNewOrder();
   }, [orders, soundOn, staffOk]);
 
+  // Chime when a table asks for a waiter or the bill.
+  const seenCalls = useRef<Set<number> | null>(null);
+  useEffect(() => {
+    const ids = calls.map((c) => c.id);
+    if (seenCalls.current === null) {
+      seenCalls.current = new Set(ids);
+      return;
+    }
+    const fresh = ids.some((id) => !seenCalls.current!.has(id));
+    ids.forEach((id) => seenCalls.current!.add(id));
+    if (fresh && soundOn && staffOk) playNewOrder();
+  }, [calls, soundOn, staffOk]);
+
   useFocusEffect(
     useCallback(() => {
       void refreshCafeList();
@@ -265,18 +365,25 @@ export default function Staff() {
     if (!staffOk || !apiOnline) return;
     const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     void refreshOrders();
+    void refreshCalls();
     const id = setInterval(() => {
-      if (!hidden()) void refreshOrders();
+      if (!hidden()) {
+        void refreshOrders();
+        void refreshCalls();
+      }
     }, 4000);
     const onShow = () => {
-      if (!hidden()) void refreshOrders();
+      if (!hidden()) {
+        void refreshOrders();
+        void refreshCalls();
+      }
     };
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onShow);
     return () => {
       clearInterval(id);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onShow);
     };
-  }, [staffOk, apiOnline, cafeSlug, refreshOrders]);
+  }, [staffOk, apiOnline, cafeSlug, refreshOrders, refreshCalls]);
 
   const list = useMemo(() => {
     const src = orders.slice().sort((a, b) => b.createdAt - a.createdAt);
@@ -294,7 +401,7 @@ export default function Staff() {
     return (
       <LoginGate
         role="staff"
-        title="CafeQred staff sign-in"
+        title="Cafes staff sign-in"
         onLogin={async (input) => {
           const r = await loginWithCredentials({ role: "staff", ...input });
           if (r.ok) {
@@ -333,6 +440,8 @@ export default function Staff() {
           <Btn label="Sign out" onPress={() => setStaffOk(false)} variant="outline" />
         </ActionStrip>
       </View>
+
+      <CallsBanner calls={calls} now={now} onDone={(id) => void closeCall(id)} />
 
       <View style={styles.card}>
         <Text style={styles.section}>This café</Text>
@@ -427,11 +536,16 @@ export default function Staff() {
         {(["new", "preparing", "ready", "paid", "cancelled"] as OrderStatus[])
           .filter((col) => (filter === "all" ? col !== "cancelled" && col !== "paid" : filter === col))
           .map((col) => {
-            const colOrders = orders.filter((o) => o.status === col);
+            // Orders still waiting to be accepted come first in the New column.
+            const colOrders = orders
+              .filter((o) => o.status === col)
+              .sort((a, b) => Number(!!a.acceptedAt) - Number(!!b.acceptedAt));
+            const toAccept = col === "new" ? colOrders.filter((o) => !o.acceptedAt).length : 0;
             return (
               <View key={col} style={styles.col}>
                 <Text style={styles.colH}>
                   {statusLabel(col).toUpperCase()} · {colOrders.length}
+                  {toAccept ? ` · ${toAccept} TO ACCEPT` : ""}
                 </Text>
                 {colOrders.map((o) => (
                   <Ticket
@@ -449,7 +563,14 @@ export default function Staff() {
                     }}
                     onReject={(id) => {
                       setActionErr("");
-                      void rejectOrder(id);
+                      const o = orders.find((x) => x.id === id);
+                      void rejectOrder(id, o && !o.acceptedAt ? "The cafe couldn't take this order" : undefined);
+                    }}
+                    onAccept={(id) => {
+                      setActionErr("");
+                      void acceptOrder(id).then((r) => {
+                        if (!r.ok) setActionErr(`${id}: ${r.error}`);
+                      });
                     }}
                     onUndo={(id) => {
                       setActionErr("");
@@ -473,6 +594,13 @@ export default function Staff() {
 }
 
 const styles = StyleSheet.create({
+  calls: { borderWidth: 2, borderColor: colors.gold, backgroundColor: colors.goldSoft, borderRadius: radius, padding: 12, marginBottom: 16, gap: 8 },
+  callsH: { fontSize: 12, fontWeight: "800", letterSpacing: 1.4, color: colors.ink },
+  callRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  callTxt: { flex: 1, fontSize: 15, fontWeight: "700", color: colors.ink },
+  callDone: { minHeight: 44, minWidth: 64, paddingHorizontal: 12, borderRadius: 8, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
+  callDoneTxt: { color: colors.white, fontWeight: "800" },
+  acceptHint: { fontSize: 14, fontWeight: "700", color: colors.ink },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "nowrap" },
   k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.gold, textTransform: "uppercase" },
   h: { fontSize: 28, fontWeight: "800", letterSpacing: 0.6, color: colors.ink, marginTop: 6 },

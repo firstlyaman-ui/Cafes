@@ -472,6 +472,37 @@ export function patchOrder(slug: string, id: string, status: string, staffPin: s
   });
 }
 
+/** Staff accept a new order so the kitchen can start it. */
+export function acceptOrderApi(slug: string, id: string, staffPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/orders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ accept: true }),
+    staffPin,
+  });
+}
+
+/** A guest asks for a waiter or the bill from their table. */
+export function callStaffApi(slug: string, table: string, kind: "waiter" | "bill") {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/calls`, {
+    method: "POST",
+    body: JSON.stringify({ table, kind }),
+  });
+}
+
+/** Staff: open calls from tables. */
+export function listCallsApi(slug: string, staffPin: string) {
+  return req<any[]>(`/cafes/${encodeURIComponent(slug)}/calls`, { staffPin });
+}
+
+/** Staff: mark a call handled. */
+export function closeCallApi(slug: string, id: number, staffPin: string) {
+  return req<any>(`/cafes/${encodeURIComponent(slug)}/calls/${encodeURIComponent(String(id))}`, {
+    method: "PATCH",
+    body: JSON.stringify({ done: true }),
+    staffPin,
+  });
+}
+
 /** Guest cancel (or staff) — status cancelled. Guest must pass confirm code. */
 export function cancelOrderApi(
   slug: string,

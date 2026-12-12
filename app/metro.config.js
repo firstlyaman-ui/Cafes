@@ -5,7 +5,7 @@ const config = getDefaultConfig(__dirname);
 const role = String(process.env.EXPO_PUBLIC_APP_ROLE || "all").toLowerCase();
 
 /**
- * The one CafeQred site bundles every screen. The old staff and owner
+ * The one Cafes site bundles every screen. The old staff and owner
  * addresses only forward visitors, so they leave out the screens they never show.
  */
 const appDir = path.resolve(__dirname, "app");

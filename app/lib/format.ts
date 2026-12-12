@@ -49,7 +49,17 @@ export function taxLabel(taxName?: string, taxRate?: number): string {
 export function isGstSplit(taxName?: string, taxRate?: number): boolean {
   const name = String(taxName || "").trim().toUpperCase();
   const rate = Number(taxRate);
-  return name === "GST" && Number.isFinite(rate) && Math.abs(rate - 0.05) < 0.0001;
+  // GST inside one state is always half CGST and half SGST, whatever the rate.
+  return name === "GST" && Number.isFinite(rate) && rate > 0;
+}
+
+/** The tax rate an order was actually charged at, from its own totals (falls back to the cafe's rate). */
+export function orderTaxRate(order: { subtotal: number; tax: number }, fallback?: number): number {
+  if (order.subtotal > 0 && order.tax > 0) {
+    // Snap to the nearest 0.25% so rounding on the bill doesn't show 4.98%.
+    return Math.round((order.tax / order.subtotal) * 400) / 400;
+  }
+  return Number(fallback) || 0;
 }
 
 /** Half a GST rate for the CGST and SGST lines, e.g. 0.05 -> "2.5%". */

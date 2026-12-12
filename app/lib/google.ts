@@ -1,4 +1,4 @@
-/** Optional Google product helpers for CafeQred (customer web first). */
+/** Optional Google product helpers for Cafes (customer web first). */
 
 import { Platform } from "react-native";
 

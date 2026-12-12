@@ -1,11 +1,13 @@
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Linking, Platform, StyleSheet, Text, View } from "react-native";
 
 import { confirmOnce } from "@/lib/confirm";
 import { trackPageview } from "@/lib/google";
 
+import { CallButtons } from "@/components/GuestTools";
 import { Btn, Loading, Screen } from "@/components/ui";
+import { t } from "@/lib/i18n";
 import { gstHalfLabel, isGstSplit, money, statusLabel, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
@@ -32,7 +34,7 @@ function isPhoneBrowser() {
 
 export default function OrderStatusScreen() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
-  const { orders, cafe, ready, fetchGuestOrder, apiOnline, cancelGuestOrder, items } = useStore();
+  const { orders, cafe, ready, fetchGuestOrder, apiOnline, cancelGuestOrder, items, addToCart, clearCart, lang } = useStore();
   const cur = cafe.currency || "USD";
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
@@ -87,7 +89,7 @@ export default function OrderStatusScreen() {
         <Text style={styles.sub}>
           {authErr || "That ticket isn’t on the board. Ask staff, or start a new order."}
         </Text>
-        <Btn label="Back to CafeQred" href="/" />
+        <Btn label="Back to Cafes" href="/" />
       </Screen>
     );
   }
@@ -113,6 +115,12 @@ export default function OrderStatusScreen() {
         {statusOn ? `. Status: ${statusLabel(order.status)}.` : "."}
       </Text>
       {authErr ? <Text style={[styles.sub, { color: colors.danger }]}>{authErr}</Text> : null}
+
+      {order.status === "new" ? (
+        <View style={[styles.card, { backgroundColor: order.acceptedAt ? colors.readySoft : colors.goldSoft }]} accessibilityLiveRegion="polite">
+          <Text style={styles.pay}>{t(lang, order.acceptedAt ? "accepted" : "waitingAccept")}</Text>
+        </View>
+      ) : null}
 
       {order.status === "new" && order.confirmCode ? (
         <View style={styles.codeBox}>
@@ -153,9 +161,9 @@ export default function OrderStatusScreen() {
         <Text style={styles.big}>{money(order.total, cur)}</Text>
         <Text style={styles.pay}>
           {order.status === "new"
-            ? order.payCash
-              ? "CASH ONLY — hand cash to staff to start your order."
-              : "Pay at the counter to start your order."
+            ? order.payCash && !cafe.upiId
+              ? "Pay in cash at the counter to start your order."
+              : "Pay at the counter, by cash or UPI, to start your order."
             : "Staff has taken payment. Kitchen is working on your order."}
         </Text>
         <Text style={styles.wait}>Estimated wait {waitCopy(order.estimatedWait)}</Text>
@@ -239,10 +247,36 @@ export default function OrderStatusScreen() {
           variant="gold"
         />
         <Btn label="Print receipt" href={`/order/${order.id}/invoice?confirm=${order.confirmCode || ""}` as any} variant="outline" />
+        {(order.status === "ready" || order.status === "paid") && cafe.reviewUrl ? (
+          <Btn label="Enjoyed it? Rate us on Google" variant="outline" onPress={() => void Linking.openURL(cafe.reviewUrl!)} />
+        ) : null}
       </View>
+
+      {order.diningOption !== "takeaway" ? (
+        <View style={{ marginTop: 16 }}>
+          <CallButtons table={order.table} compact />
+        </View>
+      ) : null}
       </>
       ) : null}
-      <View style={{ gap: 10, marginTop: 4 }}>
+      <View style={{ gap: 10, marginTop: 14 }}>
+        {order.items.length ? (
+          <Btn
+            label={t(lang, "orderAgain")}
+            variant="outline"
+            onPress={() => {
+              clearCart();
+              for (const line of order.items) {
+                const it = items.find((i) => i.id === line.itemId);
+                if (!it || it.available === false) continue;
+                for (let k = 0; k < line.qty; k++) {
+                  addToCart(line.itemId, { milk: line.milk, extraShot: line.extraShot, selections: line.selections }, order.table);
+                }
+              }
+              router.push(`/c/${cafe.slug || "velvet-bean"}/t/${order.table}` as any);
+            }}
+          />
+        ) : null}
         <Btn label="Back to menu" href={`/c/${cafe.slug || "velvet-bean"}/t/${order.table}` as any} variant="outline" />
       </View>
     </Screen>

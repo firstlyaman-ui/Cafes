@@ -16,7 +16,7 @@ describe("padTable", () => {
 });
 
 describe("buildGuestUrl", () => {
-  it("builds CafeQR guest URLs", () => {
+  it("builds Cafes guest URLs", () => {
     assert.equal(
       buildGuestUrl({
         customerOrigin: "https://cafeqred.vercel.app",

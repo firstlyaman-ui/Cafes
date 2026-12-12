@@ -190,6 +190,18 @@ const MIGRATIONS = [
       "UPDATE orders SET accepted_at = created_at WHERE accepted_at IS NULL",
     ],
   },
+  {
+    version: 4,
+    name: "GST bill numbers per financial year",
+    sqlite: [
+      "ALTER TABLE orders ADD COLUMN invoice_no TEXT",
+      "CREATE TABLE IF NOT EXISTS invoice_counters (cafe_id INTEGER NOT NULL, fy TEXT NOT NULL, last INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (cafe_id, fy))",
+    ],
+    postgres: [
+      "ALTER TABLE orders ADD COLUMN IF NOT EXISTS invoice_no TEXT",
+      "CREATE TABLE IF NOT EXISTS invoice_counters (cafe_id INTEGER NOT NULL, fy TEXT NOT NULL, last INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (cafe_id, fy))",
+    ],
+  },
 ];
 
 function orderItemArgs(r) {

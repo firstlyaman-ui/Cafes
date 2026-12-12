@@ -18,7 +18,7 @@ export function printReceiptText(title: string, body: string): boolean {
   body { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; margin: 0; padding: 8px; color: #111; }
   pre { white-space: pre-wrap; margin: 0; }
   .end { margin-top: 12px; text-align: center; font-size: 11px; color: #555; }
-</style></head><body><pre>${esc(body)}</pre><div class="end">Thank you · CafeQred</div>
+</style></head><body><pre>${esc(body)}</pre><div class="end">Thank you · Cafes</div>
 <script>window.onload = function () { window.focus(); window.print(); };</script>
 </body></html>`);
   w.document.close();

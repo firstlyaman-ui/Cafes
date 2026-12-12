@@ -1,19 +1,19 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CartBar } from "@/components/CartBar";
 import { CartDrawer } from "@/components/CartDrawer";
-import { HeaderTicker } from "@/components/HeaderTicker";
+import { CallButtons, LangToggle } from "@/components/GuestTools";
 import { ItemCard } from "@/components/ItemCard";
 import { LastCallBanner, lastCallExpired } from "@/components/LastCallBanner";
 import { MenuBook } from "@/components/MenuBook";
 import { OptionsSheet } from "@/components/OptionsSheet";
 import { Banner, Chip, Empty, Loading } from "@/components/ui";
-import { WelcomeModal } from "@/components/WelcomeModal";
 import { cartTotals, padTable, tableLabel } from "@/lib/format";
-import { googleMapsUrl, trackPageview } from "@/lib/google";
+import { trackPageview } from "@/lib/google";
+import { categoryName, matchesSearch, t, vegKind } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
 import { colors } from "@/lib/theme";
@@ -22,8 +22,9 @@ import { itemHasOptions } from "@/lib/modifiers";
 
 function dietOk(item: MenuItem, filter: DietaryFilter) {
   if (filter === "all") return true;
-  if (filter === "veg") return item.tags.includes("veg") || item.tags.includes("vegan");
-  return item.tags.includes(filter);
+  if (filter === "veg") return vegKind(item) === "veg";
+  if (filter === "nonveg") return vegKind(item) === "nonveg";
+  return item.tags.includes(filter as any);
 }
 
 export default function CafeTableMenu() {
@@ -31,7 +32,7 @@ export default function CafeTableMenu() {
   const slug = String(params.slug || "velvet-bean");
   const table = padTable(String(params.table || "01"));
   const store = useStore();
-  const { cafe, cafeSlug, categories, items, cart, guest, ready, apiOnline, addToCart, setQty, loadCafe, refreshCafeIfChanged } = store;
+  const { cafe, cafeSlug, categories, items, cart, ready, apiOnline, addToCart, setQty, loadCafe, refreshCafeIfChanged, lang } = store;
   const [loadingCafe, setLoadingCafe] = useState(true);
   const [cat, setCat] = useState("all");
   const [diet, setDiet] = useState<DietaryFilter>("all");
@@ -39,7 +40,6 @@ export default function CafeTableMenu() {
   const [bag, setBag] = useState(false);
   // The menu opens as a full-screen book when a guest arrives; closing it shows the list view.
   const [book, setBook] = useState(true);
-  const [welcomeOn, setWelcomeOn] = useState(true);
   const [search, setSearch] = useState("");
   const listRef = useRef<ScrollView>(null);
 
@@ -72,7 +72,6 @@ export default function CafeTableMenu() {
     trackPageview(`/c/${slug}/t/${table}`, `${cafe.name || "Menu"}`);
   }, [slug, table, cafe.name]);
 
-  const welcomed = guest.welcomedTables.includes(`${slug}:${table}`);
   const accent = cafe.accentColor || colors.gold;
   const totals = cartTotals(cart, items, cafe);
   const letter = (cafe.name[0] || "C").toUpperCase();
@@ -80,15 +79,10 @@ export default function CafeTableMenu() {
   const sortedCats = useMemo(() => categories.slice().sort((a, b) => a.sort - b.sort), [categories]);
 
   const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return items.filter((it) => {
       if (cat !== "all" && it.categoryId !== cat) return false;
       if (!dietOk(it, diet)) return false;
-      if (!q) return true;
-      return (
-        it.name.toLowerCase().includes(q) ||
-        (it.description || "").toLowerCase().includes(q)
-      );
+      return matchesSearch(it, search);
     });
   }, [items, cat, diet, search]);
 
@@ -114,19 +108,8 @@ export default function CafeTableMenu() {
   const orderingOn = cafe.orderingEnabled !== false;
   const callEnded = lastCallExpired(cafe);
   const canCheckout = orderingOn && !callEnded;
-  const showWelcome = welcomeOn && !welcomed;
 
   if (!ready || loadingCafe || cafeSlug !== slug) return <Loading />;
-
-  if (showWelcome) {
-    return (
-      <WelcomeModal
-        visible
-        table={`${slug}:${table}`}
-        onDone={() => setWelcomeOn(false)}
-      />
-    );
-  }
 
   const n = Number(table);
   if (!n || n < 1 || n > cafe.tableCount) {
@@ -151,21 +134,26 @@ export default function CafeTableMenu() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
-        <View style={styles.logo}>
-          <Text style={styles.logoTxt}>{letter}</Text>
-        </View>
+        {cafe.logoUrl ? (
+          <Image source={{ uri: cafe.logoUrl }} style={styles.logoImg} accessibilityLabel={`${cafe.name} logo`} />
+        ) : (
+          <View style={styles.logo}>
+            <Text style={styles.logoTxt}>{letter}</Text>
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <Text style={styles.cafe}>{cafe.name.toUpperCase()}</Text>
           <Text style={styles.addr}>{(cafe.address || cafe.hours).toUpperCase()}</Text>
         </View>
         <View style={styles.tableChip}>
-          <Text style={styles.tableChipTxt}>{tableLabel(table)}</Text>
+          <Text style={styles.tableChipTxt}>{lang === "hi" ? `${t(lang, "table")} ${Number(table)}` : tableLabel(table)}</Text>
         </View>
-        <Pressable onPress={() => setBook(true)} style={styles.bagBtn} accessibilityRole="button" accessibilityLabel="Open menu book">
-          <Text style={styles.bagTxt}>MENU</Text>
+        <LangToggle />
+        <Pressable onPress={() => setBook(true)} style={styles.bagBtn} accessibilityRole="button" accessibilityLabel={t(lang, "bookTitle")}>
+          <Text style={styles.bagTxt}>{t(lang, "menu").toUpperCase()}</Text>
         </Pressable>
-        <Pressable onPress={() => setBag(true)} style={styles.bagBtn} accessibilityLabel="Open bag">
-          <Text style={styles.bagTxt}>BAG</Text>
+        <Pressable onPress={() => setBag(true)} style={styles.bagBtn} accessibilityRole="button" accessibilityLabel={`${t(lang, "bag")}, ${totals.count}`}>
+          <Text style={styles.bagTxt}>{t(lang, "bag").toUpperCase()}</Text>
           {totals.count > 0 ? (
             <View style={[styles.bagBadge, { backgroundColor: accent }]}>
               <Text style={styles.bagBadgeTxt}>{totals.count}</Text>
@@ -174,7 +162,9 @@ export default function CafeTableMenu() {
         </Pressable>
       </View>
 
-      <HeaderTicker messages={cafe.headerMessages || []} accent={accent} />
+      {(cafe.headerMessages || [])[0] ? (
+        <Text style={styles.notice} numberOfLines={2}>{(cafe.headerMessages || [])[0]}</Text>
+      ) : null}
 
       <LastCallBanner
         enabled={cafe.lastCallEnabled}
@@ -185,7 +175,7 @@ export default function CafeTableMenu() {
       <View style={styles.sticky}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           <Chip
-            label="All"
+            label={t(lang, "all")}
             active={cat === "all"}
             onPress={() => {
               setCat("all");
@@ -195,7 +185,7 @@ export default function CafeTableMenu() {
           {sortedCats.map((c) => (
             <Chip
               key={c.id}
-              label={c.name}
+              label={categoryName(c, lang)}
               active={cat === c.id}
               onPress={() => {
                 setCat(c.id);
@@ -205,10 +195,10 @@ export default function CafeTableMenu() {
           ))}
         </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {(["all", "veg", "vegan", "gf"] as DietaryFilter[]).map((d) => (
+          {(["all", "veg", "nonveg", "vegan", "gf"] as DietaryFilter[]).map((d) => (
             <Chip
               key={d}
-              label={d === "all" ? "Diet" : d === "veg" ? "Veg" : d === "vegan" ? "Vegan" : "GF"}
+              label={d === "all" ? t(lang, "all") : d === "veg" ? t(lang, "veg") : d === "nonveg" ? t(lang, "nonVeg") : d === "vegan" ? t(lang, "vegan") : "GF"}
               active={diet === d}
               onPress={() => setDiet(d)}
             />
@@ -224,26 +214,29 @@ export default function CafeTableMenu() {
       >
         {!orderingOn ? (
           <View style={styles.pauseBox}>
-            <Text style={styles.pauseTxt}>Ordering paused — please call staff</Text>
+            <Text style={styles.pauseTxt}>{t(lang, "orderingPaused")}</Text>
           </View>
         ) : null}
 
         {!apiOnline ? (
           <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-            <Banner kind="err">Menu may be stale — connection issue. Orders might not reach the kitchen.</Banner>
+            <Banner kind="err">{t(lang, "stale")}</Banner>
           </View>
         ) : null}
 
-        <Pressable onPress={() => setBook(true)} style={styles.bookCard} accessibilityRole="button" accessibilityLabel="Open the menu book">
-          <Text style={styles.bookCardTitle}>Browse the menu like a book</Text>
-          <Text style={styles.bookCardBody}>Full screen, one page per section. Add and change items right on the page.</Text>
+        <CallButtons table={table} />
+
+        <Pressable onPress={() => setBook(true)} style={styles.bookCard} accessibilityRole="button" accessibilityLabel={t(lang, "bookTitle")}>
+          <Text style={styles.bookCardTitle}>{t(lang, "bookTitle")}</Text>
+          <Text style={styles.bookCardBody}>{t(lang, "bookBody")}</Text>
         </Pressable>
 
         <View style={styles.searchWrap}>
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search menu…"
+            placeholder={t(lang, "search")}
+            accessibilityLabel={t(lang, "search")}
             placeholderTextColor={colors.faint}
             style={styles.search}
             autoCapitalize="none"
@@ -253,12 +246,12 @@ export default function CafeTableMenu() {
         </View>
 
         {!visible.length ? (
-          <Empty title="Nothing here" body="Try another category or clear search — or ask staff to update the menu." />
+          <Empty title={t(lang, "nothingHere")} body={t(lang, "nothingHereBody")} />
         ) : null}
 
         <View style={styles.list}>
           {visible.map((item) => {
-            const catName = categories.find((c) => c.id === item.categoryId)?.name || "";
+            const catName = categoryName(categories.find((c) => c.id === item.categoryId), lang);
             const q = qtyFor(item.id);
             return (
               <View key={item.id} style={styles.row}>
@@ -268,6 +261,7 @@ export default function CafeTableMenu() {
                   qty={q}
                   currency={cur}
                   bestseller={(cafe.bestsellers || []).includes(item.id)}
+                  lang={lang}
                   onOpen={() => {
                     if (item.available !== false) setSheet(item);
                   }}
@@ -345,6 +339,8 @@ const styles = StyleSheet.create({
   },
   logo: { width: 40, height: 40, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
   logoTxt: { color: colors.white, fontWeight: "800", fontSize: 18 },
+  notice: { paddingHorizontal: 16, paddingVertical: 8, fontSize: 13, fontWeight: "600", color: colors.muted, backgroundColor: colors.wash },
+  logoImg: { width: 40, height: 40, borderRadius: 8 },
   cafe: { fontSize: 14, fontWeight: "800", letterSpacing: 0.6, color: colors.ink },
   addr: { fontSize: 10, fontWeight: "700", letterSpacing: 1, color: colors.muted, marginTop: 3 },
   tableChip: {

@@ -9,7 +9,53 @@ const CAFE_EXTRA_COLS = ["accept_orders", "upi_id", "gstin", "fssai", "review_ur
 
 const CALL_KINDS = ["waiter", "bill"];
 
+/** Indian financial year (April to March) for a time, as "26-27". */
+function financialYear(now) {
+  const d = new Date(now + 330 * 60 * 1000); // IST
+  const y = d.getUTCFullYear() % 100;
+  const start = d.getUTCMonth() >= 3 ? y : (y + 99) % 100;
+  const two = (n) => String(n).padStart(2, "0");
+  return `${two(start)}-${two((start + 1) % 100)}`;
+}
+
+/** Short bill prefix from the cafe's web name: "velvet-bean" gives "VB". */
+function billPrefix(slug) {
+  const p = String(slug || "")
+    .split(/[^a-z0-9]+/i)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 4);
+  return p || "INV";
+}
+
 function addSharedMethods(store, db) {
+  /**
+   * Give a paid order its GST bill number, the next in this cafe's financial year,
+   * e.g. VB/26-27/00042 (16 characters at most, as GST rules ask). Keeps an existing number.
+   */
+  store.assignInvoiceNo = async (orderId, cafeId, slug, now) => {
+    const have = await db.all("SELECT invoice_no FROM orders WHERE id = ? AND cafe_id = ?", [orderId, cafeId]);
+    if (!have[0]) return null;
+    if (have[0].invoice_no) return have[0].invoice_no;
+    const fy = financialYear(now);
+    const rows = await db.all(
+      `INSERT INTO invoice_counters (cafe_id, fy, last) VALUES (?, ?, 1)
+        ON CONFLICT (cafe_id, fy) DO UPDATE SET last = invoice_counters.last + 1
+        RETURNING last`,
+      [cafeId, fy]
+    );
+    const n = Number(rows[0] && rows[0].last) || 1;
+    const no = `${billPrefix(slug)}/${fy}/${String(n).padStart(5, "0")}`.slice(0, 16);
+    await db.run(
+      "UPDATE orders SET invoice_no = ? WHERE id = ? AND cafe_id = ? AND (invoice_no IS NULL OR invoice_no = '')",
+      [no, orderId, cafeId]
+    );
+    const after = await db.all("SELECT invoice_no FROM orders WHERE id = ? AND cafe_id = ?", [orderId, cafeId]);
+    return (after[0] && after[0].invoice_no) || no;
+  };
+
   store.setCafeExtras = async (cafeId, fields) => {
     const cols = CAFE_EXTRA_COLS.filter((c) => Object.prototype.hasOwnProperty.call(fields, c));
     if (!cols.length) return;
@@ -93,4 +139,4 @@ function addSharedMethods(store, db) {
   return store;
 }
 
-module.exports = { addSharedMethods, CAFE_EXTRA_COLS, CALL_KINDS };
+module.exports = { financialYear, billPrefix, addSharedMethods, CAFE_EXTRA_COLS, CALL_KINDS };

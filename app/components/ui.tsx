@@ -60,7 +60,7 @@ export function BrandMark({ accent = colors.gold, light = false }: { accent?: st
       <View style={[styles.brandSq, { backgroundColor: light ? colors.white : colors.ink }]}>
         <View style={[styles.brandDot, { backgroundColor: accent }]} />
       </View>
-      <Text style={[styles.brandName, light && { color: colors.white }]}>CafeQred</Text>
+      <Text style={[styles.brandName, light && { color: colors.white }]}>Cafes</Text>
     </View>
   );
 }

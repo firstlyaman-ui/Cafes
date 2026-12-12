@@ -13,7 +13,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { CallButtons, LangToggle, VegDot } from "@/components/GuestTools";
 import { OptionsSheet, type EditLine } from "@/components/OptionsSheet";
+import { categoryName, itemDescription, itemName, t, vegKind } from "@/lib/i18n";
 import { Stepper } from "@/components/ui";
 import { cartTotals, lineUnitPrice, money, optionBlurb, tableLabel, taxLabel, waitCopy } from "@/lib/format";
 import { hapticLight } from "@/lib/haptics";
@@ -43,10 +45,6 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-function isVeg(item: MenuItem) {
-  return item.tags.includes("veg") || item.tags.includes("vegan");
-}
-
 /**
  * A full-screen menu that guests turn through page by page, like a printed
  * menu. Each category gets its own page (split over more pages when long),
@@ -68,7 +66,7 @@ export function MenuBook({
   closedLabel: string;
   onCheckout: () => void;
 }) {
-  const { cafe, categories, items, cart, addToCart, setQty, removeLine, updateLine } = useStore();
+  const { cafe, categories, items, cart, addToCart, setQty, removeLine, updateLine, lang } = useStore();
   const { width, height } = useWindowDimensions();
   const pageW = Math.min(width, MAX_PAGE_W);
   const perPage = Math.max(3, Math.floor((height - CHROME_H) / ROW_H));
@@ -92,7 +90,7 @@ export function MenuBook({
       if (!list.length) continue;
       const parts = chunk(list, perPage);
       parts.forEach((part, i) =>
-        out.push({ kind: "items", key: `${c.id}:${i}`, categoryId: c.id, title: c.name, items: part, part: i + 1, parts: parts.length }),
+        out.push({ kind: "items", key: `${c.id}:${i}`, categoryId: c.id, title: categoryName(c, lang), items: part, part: i + 1, parts: parts.length }),
       );
     }
     const loose = items.filter((i) => !cats.some((c) => c.id === i.categoryId));
@@ -101,7 +99,7 @@ export function MenuBook({
     );
     out.push({ kind: "order", key: "order" });
     return out;
-  }, [categories, items, perPage]);
+  }, [categories, items, perPage, lang]);
 
   const n = pages.length;
   const orderPage = n - 1;
@@ -186,23 +184,19 @@ export function MenuBook({
           onPress={() => add(item)}
           disabled={soldOut}
           accessibilityRole="button"
-          accessibilityLabel={`${item.name}, ${money(item.price, cur)}${soldOut ? ", sold out" : ""}`}
+          accessibilityLabel={`${itemName(item, lang)}, ${money(item.price, cur)}${soldOut ? `, ${t(lang, "soldOut")}` : ""}`}
         >
           <View style={styles.itemTop}>
-            {isVeg(item) ? (
-              <View style={styles.vegMark} accessibilityLabel="Vegetarian">
-                <View style={styles.vegDot} />
-              </View>
-            ) : null}
+            <VegDot kind={vegKind(item)} size={12} />
             <Text style={styles.itemName} numberOfLines={1}>
-              {item.name}
+              {itemName(item, lang)}
             </Text>
             <View style={styles.leader} />
             <Text style={styles.itemPrice}>{money(item.price, cur)}</Text>
           </View>
-          {item.description ? (
+          {itemDescription(item, lang) ? (
             <Text style={styles.itemDesc} numberOfLines={2}>
-              {item.description}
+              {itemDescription(item, lang)}
             </Text>
           ) : null}
           <Text style={styles.itemMeta}>
@@ -221,8 +215,8 @@ export function MenuBook({
           {soldOut || !canOrder ? null : q > 0 ? (
             <Stepper qty={q} onDec={() => less(item)} onInc={() => add(item)} />
           ) : (
-            <Pressable onPress={() => add(item)} style={styles.addBtn} accessibilityRole="button" accessibilityLabel={`Add ${item.name}`}>
-              <Text style={styles.addTxt}>Add</Text>
+            <Pressable onPress={() => add(item)} style={styles.addBtn} accessibilityRole="button" accessibilityLabel={`${t(lang, "add")} ${itemName(item, lang)}`}>
+              <Text style={styles.addTxt}>{t(lang, "add")}</Text>
             </Pressable>
           )}
         </View>
@@ -242,6 +236,9 @@ export function MenuBook({
           {cafe.tagline ? <Text style={styles.coverTag}>{cafe.tagline}</Text> : null}
           <Text style={styles.coverInfo}>{[cafe.address, cafe.hours].filter(Boolean).join(" · ")}</Text>
           <Text style={styles.coverTable}>{tableLabel(table)}</Text>
+          <View style={{ alignItems: "center", marginTop: 12 }}>
+            <LangToggle />
+          </View>
 
           <Text style={styles.contentsHead}>Contents</Text>
           {cats.map((c) => {
@@ -264,6 +261,7 @@ export function MenuBook({
             <Text style={styles.openTxt}>Open the menu  ›</Text>
           </Pressable>
           <Text style={styles.hint}>Swipe or use the arrows to turn pages.</Text>
+          {cafe.fssai ? <Text style={styles.hint}>{t(lang, "fssai")}: {cafe.fssai}</Text> : null}
         </ScrollView>
       );
     }
@@ -287,6 +285,8 @@ export function MenuBook({
         <Text style={styles.catTitle}>Your order</Text>
         <Text style={styles.catPart}>{tableLabel(table)}</Text>
         <View style={[styles.rule, { backgroundColor: accent }]} />
+        <CallButtons table={table} compact />
+        <View style={{ height: 12 }} />
         {!cart.length ? (
           <View style={{ paddingVertical: 28 }}>
             <Text style={styles.emptyTitle}>Nothing added yet</Text>
@@ -306,7 +306,7 @@ export function MenuBook({
             <View key={line.lineId} style={styles.orderLine}>
               <View style={styles.itemTop}>
                 <Text style={styles.itemName} numberOfLines={1}>
-                  {item.name}
+                  {itemName(item, lang)}
                 </Text>
                 <View style={styles.leader} />
                 <Text style={styles.itemPrice}>{money(unit * line.qty, cur)}</Text>
@@ -508,8 +508,6 @@ const styles = StyleSheet.create({
   rule: { height: 2, width: 56, alignSelf: "center", marginTop: 12, marginBottom: 10 },
   item: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: ROW_H - 8, paddingVertical: 8, borderBottomWidth: 1, borderColor: colors.line },
   itemTop: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
-  vegMark: { width: 14, height: 14, borderWidth: 1.5, borderColor: "#2F8F3A", alignItems: "center", justifyContent: "center", marginBottom: 4 },
-  vegDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#2F8F3A" },
   itemName: { fontFamily: SERIF, fontSize: 17, fontWeight: "700", color: colors.ink, flexShrink: 1 },
   itemPrice: { fontSize: 16, fontWeight: "700", color: colors.ink },
   itemDesc: { fontFamily: SERIF, fontStyle: "italic", fontSize: 14, lineHeight: 19, color: "#55554E", marginTop: 3 },

@@ -7,7 +7,7 @@ import { colors } from "@/lib/theme";
 import { Btn } from "./ui";
 
 /**
- * CafeQred is one site now: guest menu, /staff and /owner on one address.
+ * Cafes is one site now: guest menu, /staff and /owner on one address.
  * The old staff and owner addresses still build this app with their old
  * role; they forward each visitor to the same page on the one site.
  */
@@ -26,14 +26,14 @@ export function RoleGuard({ children }: { children: React.ReactNode }) {
   const target = forwardUrl(pathname || "/");
   return (
     <View style={styles.wrap}>
-      <Text style={styles.k}>CAFEQRED</Text>
-      <Text style={styles.h}>CafeQred has moved</Text>
+      <Text style={styles.k}>CAFES</Text>
+      <Text style={styles.h}>Cafes has moved</Text>
       <Text style={styles.body}>
         Guest menu, staff board and owner setup are now on one site. Taking you there now.
       </Text>
       <View style={{ gap: 10, marginTop: 16, width: "100%", maxWidth: 360 }}>
         <Btn
-          label="Open CafeQred"
+          label="Open Cafes"
           onPress={() => {
             if (typeof window !== "undefined") window.location.replace(target);
           }}

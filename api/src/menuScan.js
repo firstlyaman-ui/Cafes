@@ -1,5 +1,5 @@
 /**
- * AI menu photo scanner (merged from the CafeQR AI Studio app, "cafe-").
+ * AI menu photo scanner (merged from the old AI Studio app, "cafe-").
  *
  * The owner uploads a photo of a paper menu; Gemini reads it and returns
  * draft items. Nothing is saved here: the owner app shows the drafts and

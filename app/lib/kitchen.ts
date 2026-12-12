@@ -1,5 +1,5 @@
 /**
- * Kitchen + cashier helpers merged in from the CafeQR AI Studio app ("cafe-"):
+ * Kitchen + cashier helpers merged in from the old AI Studio app ("cafe-"):
  * prep-timer progress, cash change, and a simple "today" sales summary.
  * Pure functions only, so they are easy to test and reuse.
  */

@@ -10,19 +10,19 @@ export default function Root({ children }: { children: ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
         <meta
           name="description"
-          content="CafeQred — table QR menus and cash ordering for independent cafes. Print codes, add your menu, go live in one sitting."
+          content="Cafes — table QR menus and cash ordering for independent cafes. Print codes, add your menu, go live in one sitting."
         />
         <meta name="theme-color" content="#FAF8F5" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="CafeQred" />
+        <meta name="apple-mobile-web-app-title" content="Cafes" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta property="og:title" content="CafeQred — QR menus for small cafes" />
+        <meta property="og:title" content="Cafes — QR menus for small cafes" />
         <meta
           property="og:description"
           content="Table QR menus and cash ordering for independent cafés."
         />
-        <title>CafeQred — QR menus for small cafes</title>
+        <title>Cafes — QR menus for small cafes</title>
                 <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

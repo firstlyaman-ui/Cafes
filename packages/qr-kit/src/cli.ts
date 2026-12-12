@@ -3,12 +3,12 @@ import { buildGuestUrl, parseGuestPath } from "./url.js";
 
 function usage(): never {
   console.error(`Usage:
-  cafeqr-qr-kit --slug <slug> --table <n> [--origin <url>]
-  cafeqr-qr-kit --parse <pathname-or-url>
+  cafes-qr-kit --slug <slug> --table <n> [--origin <url>]
+  cafes-qr-kit --parse <pathname-or-url>
 
 Examples:
-  cafeqr-qr-kit --slug velvet-bean --table 4 --origin https://cafeqred.vercel.app
-  cafeqr-qr-kit --parse /c/velvet-bean/t/04
+  cafes-qr-kit --slug velvet-bean --table 4 --origin https://cafeqred.vercel.app
+  cafes-qr-kit --parse /c/velvet-bean/t/04
 `);
   process.exit(1);
 }
@@ -27,7 +27,7 @@ async function main() {
   if (parseArg !== undefined) {
     const parts = parseGuestPath(parseArg);
     if (!parts) {
-      console.error("not a CafeQR guest path");
+      console.error("not a Cafes guest path");
       process.exit(2);
     }
     console.log(JSON.stringify(parts));
