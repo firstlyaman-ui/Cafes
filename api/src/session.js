@@ -11,10 +11,29 @@ const LOCK_MAX_TRIES = 5;
 const LOCK_WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 
+const SESSION_SECRET_MIN_BYTES = 32;
+
+/** Production (NODE_ENV=production or Vercel) must use its own SESSION_SECRET. */
+function isProductionEnv() {
+  return process.env.NODE_ENV === "production" || !!process.env.VERCEL;
+}
+
 let cachedSecret = null;
 function sessionSecret() {
   if (cachedSecret) return cachedSecret;
   const fromEnv = process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim();
+  if (isProductionEnv()) {
+    // Never derive the signing key from DATABASE_URL in production: anyone who
+    // learns the database URL could otherwise forge staff/owner sign-ins.
+    if (!fromEnv || Buffer.byteLength(fromEnv, "utf8") < SESSION_SECRET_MIN_BYTES) {
+      const err = new Error("SESSION_SECRET must be set to at least 32 bytes in production");
+      err.status = 503;
+      err.code = "SESSION_SECRET_REQUIRED";
+      throw err;
+    }
+    cachedSecret = fromEnv;
+    return cachedSecret;
+  }
   if (fromEnv && fromEnv.length >= 16) {
     cachedSecret = fromEnv;
   } else if (process.env.DATABASE_URL || process.env.POSTGRES_URL) {
@@ -41,12 +60,27 @@ function pinVersion(storedPin) {
   return crypto.createHash("sha256").update(String(storedPin || "")).digest("hex").slice(0, 12);
 }
 
+/**
+ * Changes whenever the stored PIN or password of that role changes, so a new
+ * PIN or a new password signs that role's older sessions out.
+ */
+function credentialVersion(storedPin, storedPassword) {
+  return crypto
+    .createHash("sha256")
+    .update(String(storedPin || ""))
+    .update("\u0000")
+    .update(String(storedPassword || ""))
+    .digest("hex")
+    .slice(0, 16);
+}
+
 function sign(payloadStr) {
   return b64url(crypto.createHmac("sha256", sessionSecret()).update(payloadStr).digest());
 }
 
-function issueToken({ slug, role, storedPin, now = Date.now(), ttlMs = TOKEN_TTL_MS }) {
-  const payload = JSON.stringify({ s: slug, r: role, e: now + ttlMs, v: pinVersion(storedPin) });
+function issueToken({ slug, role, storedPin, storedPassword, now = Date.now(), ttlMs = TOKEN_TTL_MS }) {
+  const v = storedPassword === undefined ? pinVersion(storedPin) : credentialVersion(storedPin, storedPassword);
+  const payload = JSON.stringify({ s: slug, r: role, e: now + ttlMs, v });
   const body = b64url(payload);
   return { token: `v1.${body}.${sign(body)}`, expiresAt: now + ttlMs };
 }
@@ -180,6 +214,9 @@ module.exports = {
   readToken,
   bearerToken,
   pinVersion,
+  credentialVersion,
+  isProductionEnv,
+  SESSION_SECRET_MIN_BYTES,
   isHashedPin,
   hashPin,
   verifyPin,

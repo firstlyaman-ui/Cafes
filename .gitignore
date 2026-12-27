@@ -35,3 +35,7 @@ api/.agents/
 api/skills-lock.json
 .vercel
 .env*
+
+# Keep the example env file tracked (must come after .env*)
+!.env.example
+!**/.env.example

@@ -56,7 +56,7 @@ npm start
 # or: npm run seed && npm run dev
 ```
 
-On first start the API creates `api/data/cafeqr.db` and seeds two demo cafes.
+On first start outside production the API creates `api/data/cafeqr.db` and seeds the three demo cafes. In production (`NODE_ENV=production` or Vercel) demo cafes are not seeded unless `ALLOW_DEMO_SEED=true`.
 
 Health check: `http://localhost:8787/health`
 
@@ -178,7 +178,11 @@ Demo paths (customer): `/c/velvet-bean/t/04`, `/c/spice-lane/t/03`, `/c/himalaya
 | `cafeqred-api` | `DATABASE_URL` | Durable Postgres (recommended) |
 | `cafeqred-api` | `GEMINI_API_KEY` | Optional. Turns on the owner's AI menu scanner (`POST /cafes/:slug/menu/scan`); without it the endpoint answers 503 |
 | `cafeqred-api` | `GEMINI_MODEL` | Optional comma list of models to try (default `gemini-2.5-flash,gemini-2.0-flash`) |
-| `cafeqred-api` | `CORS_ORIGINS` | Allowlist (cafeqred / cafeqred-owner / cafeqred-staff / cafeqr-five + localhost); wildcard also allows `cafeqr*.vercel.app` |
+| `cafeqred-api` | `CORS_ORIGINS` | Comma-separated allowlist (defaults to the cafeqred / cafeqr web apps + localhost). `CORS_ORIGIN` is accepted as an alias. A `*` wildcard is honoured only outside production; in production it is ignored and logged |
+| `cafeqred-api` | `SESSION_SECRET` | **Required in production.** At least 32 bytes, used to sign staff/owner session tokens. Production refuses to start without it (it is no longer derived from `DATABASE_URL`). Outside production a fallback is used |
+| `cafeqred-api` | `ALLOW_DEMO_SEED` | Optional. Set `true` to allow automatic demo-cafe seeding in production (off by default there) |
+| `cafeqred-api` | `BILL_RATE_LIMIT` | Optional. Table-bill reads per minute per IP (default 40), separate from `SCAN_RATE_LIMIT` (menu scanner, default 6) |
+| `cafeqred-api` | `CAFEQR_ADMIN_TOKEN` | Required to create cafes with `POST /cafes`. New cafes must send `ownerPassword` and `staffPassword` (8+ characters, not the demo password) |
 
 
 ### Google products (optional)

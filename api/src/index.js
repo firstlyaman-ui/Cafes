@@ -64,9 +64,17 @@ function orderPrefix(slug) {
 const STATUS_ORDER = ["new", "preparing", "ready", "paid"];
 const UNDO_WINDOW_MS = 60 * 1000;
 const CONFIRM_MAX_TRIES = 10;
+const MAX_ORDER_LINES = 50;
+const MAX_LINE_QTY = 99;
 
 // No 0/O, 1/I/L: easy to read out at the counter.
 const CONFIRM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function randomOrderSuffix(len) {
+  let out = "";
+  for (let i = 0; i < len; i++) out += CONFIRM_ALPHABET[crypto.randomInt(CONFIRM_ALPHABET.length)];
+  return out;
+}
+
 function genConfirmCode() {
   let out = "";
   for (let i = 0; i < 6; i++) out += CONFIRM_ALPHABET[crypto.randomInt(CONFIRM_ALPHABET.length)];
@@ -341,6 +349,45 @@ function storedPinFor(cafe, role) {
   return role === "owner" ? cafe.owner_pin : cafe.staff_pin;
 }
 
+function storedPasswordFor(cafe, role) {
+  return role === "owner" ? cafe.owner_password : cafe.staff_password;
+}
+
+function isHashedSecret(stored) {
+  return String(stored || "").startsWith("scrypt$");
+}
+
+/** Passwords saved in plain text by older versions are hashed the first time they're used to sign in. */
+async function upgradePasswordIfPlain(store, cafe, role, password) {
+  const stored = storedPasswordFor(cafe, role);
+  if (!stored || isHashedSecret(stored)) return cafe;
+  try {
+    await store.updateCafeCredentials(
+      cafe.id,
+      role === "owner" ? { owner_password: hashPassword(password) } : { staff_password: hashPassword(password) }
+    );
+    return (await store.getCafeBySlug(cafe.slug)) || cafe;
+  } catch (_) {
+    return cafe;
+  }
+}
+
+/** Demo cafes and demo passwords are only created automatically outside production, unless ALLOW_DEMO_SEED=true. */
+function demoSeedAllowed() {
+  const prod = process.env.NODE_ENV === "production" || !!process.env.VERCEL;
+  return !prod || process.env.ALLOW_DEMO_SEED === "true";
+}
+
+const MIN_NEW_PASSWORD_LENGTH = 8;
+/** New cafes need an explicit password of 8+ characters that isn't the demo password. */
+function newPasswordProblem(password, label) {
+  const p = password === undefined || password === null ? "" : String(password);
+  if (!p) return label + " is required";
+  if (p.length < MIN_NEW_PASSWORD_LENGTH) return label + " must be at least " + MIN_NEW_PASSWORD_LENGTH + " characters";
+  if (p === DEMO_PASS) return label + " cannot be the demo password";
+  return null;
+}
+
 /** Plain-text PINs left from older versions are hashed the first time they're used. */
 async function upgradePinIfPlain(store, cafe, role, pin) {
   if (session.isHashedPin(storedPinFor(cafe, role))) return cafe;
@@ -363,7 +410,7 @@ async function checkRole(store, req, cafe, role) {
   if (token) {
     const t = session.readToken(token);
     const roleOk = t && (t.role === role || (role === "staff" && t.role === "owner"));
-    if (roleOk && t.slug === cafe.slug && t.pv === session.pinVersion(storedPinFor(cafe, t.role))) {
+    if (roleOk && t.slug === cafe.slug && t.pv === session.credentialVersion(storedPinFor(cafe, t.role), storedPasswordFor(cafe, t.role))) {
       return { ok: true, role: t.role };
     }
     return { ok: false, status: 401, code: "SESSION_EXPIRED", message: "Please sign in again" };
@@ -462,6 +509,7 @@ function nid(prefix) {
 function parseCorsOrigins() {
   const raw =
     process.env.CORS_ORIGINS ||
+    process.env.CORS_ORIGIN ||
     "https://cafes.vercel.app,https://cafeqred.vercel.app,https://cafeqred-owner.vercel.app,https://cafeqred-staff.vercel.app,https://cafeqred-api.vercel.app,https://cafeqr-five.vercel.app,https://cafeqr-staff.vercel.app,https://cafeqr-owner.vercel.app,https://cafeqr-api.vercel.app,http://localhost:8081,http://localhost:19006,http://localhost:3000,http://127.0.0.1:8081";
   return raw
     .split(",")
@@ -477,6 +525,12 @@ const rateLimitOrders = createRateLimiter({
 const rateLimitScan = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.SCAN_RATE_LIMIT || 6),
+});
+// Guests poll their table bill every 6 s (about 10 reads a minute), so bill reads
+// get their own, higher limit instead of the menu scanner's 6 a minute.
+const rateLimitBill = createRateLimiter({
+  windowMs: 60_000,
+  max: Number(process.env.BILL_RATE_LIMIT || 40),
 });
 const rateLimitPin = createRateLimiter({
   windowMs: 60_000,
@@ -495,6 +549,39 @@ function wrap(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+/**
+ * True when a retried order (same clientKey) asks for the same thing as the saved one:
+ * same table, dining option, guest name, phone, notes and the same items with quantities.
+ */
+function sameOrderPayload(existing, body) {
+  const tableNo = String(body.table || body.table_no || "01").replace(/\D/g, "").padStart(2, "0") || "01";
+  if (tableNo !== String(existing.table_no || "")) return false;
+  const diningRaw = String(body.diningOption || body.dining_option || "dine_in").toLowerCase();
+  const dining = diningRaw === "takeaway" || diningRaw === "take_away" ? "takeaway" : "dine_in";
+  const savedDining = String(existing.dining_option || "dine_in").toLowerCase();
+  if (dining !== (savedDining === "takeaway" || savedDining === "take_away" ? "takeaway" : "dine_in")) return false;
+  const guest = String(body.guestName || body.guest_name || "Guest").trim() || "Guest";
+  if (guest !== String(existing.guest_name || "Guest")) return false;
+  if (String(body.phone || "").trim() !== String(existing.phone || "")) return false;
+  if (String(body.notes || "").trim() !== String(existing.notes || "")) return false;
+  let saved = [];
+  try {
+    saved = typeof existing.items === "string" ? JSON.parse(existing.items || "[]") : existing.items || [];
+  } catch (_) {
+    saved = [];
+  }
+  const want = Array.isArray(body.items) ? body.items : [];
+  if (!Array.isArray(saved) || saved.length !== want.length) return false;
+  for (let i = 0; i < want.length; i++) {
+    const a = want[i] || {};
+    const b = saved[i] || {};
+    if (String(a.itemId || a.item_id || "") !== String(b.itemId || b.item_id || "")) return false;
+    const qa = Math.max(1, Math.min(MAX_LINE_QTY, Math.floor(Number(a.qty) || 1)));
+    if (qa !== Number(b.qty)) return false;
+  }
+  return true;
 }
 
 let cachedApp = null;
@@ -519,7 +606,13 @@ async function hashPlainPins(store) {
 async function createApp() {
   if (cachedApp) return cachedApp;
   const store = await getStore();
-  await seed();
+  if (demoSeedAllowed()) {
+    await seed();
+  } else {
+    console.log("[cafes] production: automatic demo seeding is off (set ALLOW_DEMO_SEED=true to allow it)");
+  }
+  // Fail fast when production has no dedicated SESSION_SECRET.
+  if (session.isProductionEnv()) session.issueToken({ slug: "_", role: "staff", storedPin: "", storedPassword: "" });
   // Rewriting saved PINs would lock staff out if the site is rolled back to an
   // older version, so it only runs once HASH_PLAIN_PINS=1 is set. PINs typed in
   // are checked either way, and any new PIN is saved hashed.
@@ -527,11 +620,17 @@ async function createApp() {
 
   const app = express();
   const origins = parseCorsOrigins();
+  const corsProd = process.env.NODE_ENV === "production" || !!process.env.VERCEL;
+  const corsWildcard = origins.includes("*");
+  if (corsProd && corsWildcard) {
+    console.warn("[cafes] CORS_ORIGINS contains * in production; the wildcard is ignored and only listed origins are allowed");
+  }
   app.use(
     cors({
       origin(origin, cb) {
         if (!origin) return cb(null, true);
-        if (origins.includes("*") || origins.includes(origin)) return cb(null, true);
+        if (origins.includes(origin)) return cb(null, true);
+        if (corsWildcard && !corsProd) return cb(null, true);
         // Branch previews of this team's cafes site only, not any *.vercel.app name.
         if (/^https:\/\/(cafes|cafeqred)-(git-[a-z0-9-]+|[a-z0-9]{9})-aman-42f1\.vercel\.app$/.test(origin)) return cb(null, true);
         return cb(null, false);
@@ -613,6 +712,12 @@ async function createApp() {
       if (String(ownerPin) === String(staffPin)) {
         return sendError(res, 400, "WEAK_PIN", "Owner and staff PINs must be different");
       }
+      const ownerPasswordIn = body.ownerPassword ?? body.owner_password;
+      const staffPasswordIn = body.staffPassword ?? body.staff_password;
+      const ownerPassErr = newPasswordProblem(ownerPasswordIn, "ownerPassword");
+      if (ownerPassErr) return sendError(res, 400, "WEAK_PASSWORD", ownerPassErr);
+      const staffPassErr = newPasswordProblem(staffPasswordIn, "staffPassword");
+      if (staffPassErr) return sendError(res, 400, "WEAK_PASSWORD", staffPassErr);
 
       const currency = body.currency || "USD";
       const sur = defaultSurcharges(currency);
@@ -656,9 +761,9 @@ async function createApp() {
           const su = String(body.staffUser || body.staff_user || creds.staff_user).trim();
           return {
             owner_user: ou,
-            owner_password: hashPassword(body.ownerPassword || body.owner_password || "pass"),
+            owner_password: hashPassword(ownerPasswordIn),
             staff_user: su,
-            staff_password: hashPassword(body.staffPassword || body.staff_password || "pass"),
+            staff_password: hashPassword(staffPasswordIn),
           };
         })(),
         ordering_enabled: body.orderingEnabled === false || body.ordering_enabled === 0 ? 0 : 1,
@@ -879,7 +984,7 @@ async function createApp() {
     }
     await session.clearFailures(store, keys);
     const fresh = await upgradePinIfPlain(store, cafe, role, parsed.data.pin);
-    const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role) });
+    const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role), storedPassword: storedPasswordFor(fresh, role) });
     res.json({ ok: true, role, token, expiresAt });
   }
 
@@ -919,8 +1024,9 @@ async function createApp() {
         return sendError(res, 401, "INVALID_LOGIN", "Wrong user id, password or PIN");
       }
       await session.clearFailures(store, keys);
-      const fresh = await upgradePinIfPlain(store, cafe, role, pin);
-      const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role) });
+      const freshPin = await upgradePinIfPlain(store, cafe, role, pin);
+      const fresh = await upgradePasswordIfPlain(store, freshPin, role, password);
+      const { token, expiresAt } = session.issueToken({ slug: fresh.slug, role, storedPin: storedPinFor(fresh, role), storedPassword: storedPasswordFor(fresh, role) });
       const isDemoCafe = Object.prototype.hasOwnProperty.call(DEMO_USERS, fresh.slug);
       res.json({
         ok: true,
@@ -990,9 +1096,10 @@ async function createApp() {
       });
       // A new owner PIN ends old owner sessions, so hand the owner a fresh one.
       let fresh = null;
-      if (ownerPin) {
+      // A new owner PIN or password ends old owner sessions, so hand the owner a fresh one.
+      if (ownerPin || ownerPassword) {
         const again = await store.getCafeBySlug(cafe.slug);
-        fresh = session.issueToken({ slug: again.slug, role: "owner", storedPin: storedPinFor(again, "owner") });
+        fresh = session.issueToken({ slug: again.slug, role: "owner", storedPin: storedPinFor(again, "owner"), storedPassword: storedPasswordFor(again, "owner") });
       }
       res.json({
         ok: true,
@@ -1085,7 +1192,14 @@ async function createApp() {
           : null;
       if (clientKey) {
         const existing = await store.getOrderByClientKey(cafe.id, clientKey);
-        if (existing) return res.status(200).json(mapOrder(existing));
+        if (existing) {
+          // Same key, same order: a retry. Same key with a different order is refused,
+          // so a reused key can't hand back (or hide) someone else's order.
+          if (!sameOrderPayload(existing, req.body || {})) {
+            return sendError(res, 409, "IDEMPOTENCY_CONFLICT", "This order key was already used for a different order");
+          }
+          return res.status(200).json(mapOrder(existing));
+        }
       }
 
       const orderingOn =
@@ -1113,6 +1227,17 @@ async function createApp() {
       if (!parsed.success) return fromZod(res, parsed.error);
       const b = parsed.data;
       const lines = b.items;
+      if (lines.length > MAX_ORDER_LINES) {
+        return sendError(res, 400, "VALIDATION_ERROR", "An order can have at most " + MAX_ORDER_LINES + " lines");
+      }
+      for (const line of lines) {
+        if (line.qty !== undefined && line.qty !== null && line.qty !== "") {
+          const q = Number(line.qty);
+          if (!Number.isInteger(q) || q < 1 || q > MAX_LINE_QTY) {
+            return sendError(res, 400, "VALIDATION_ERROR", "Quantity must be a whole number from 1 to " + MAX_LINE_QTY);
+          }
+        }
+      }
 
       const pricedLines = [];
       const lineCategories = [];
@@ -1161,14 +1286,16 @@ async function createApp() {
       const prefix = orderPrefix(cafe.slug);
       let id = null;
       {
+        // 8 characters from a 31-letter alphabet (~40 bits) instead of a 4-digit
+        // number, so order ids can't be walked through. Same "XX-..." shape as before.
         for (let i = 0; i < 8; i++) {
-          const candidate = `${prefix}-${crypto.randomInt(1000, 10000)}`;
+          const candidate = `${prefix}-${randomOrderSuffix(8)}`;
           if (!(await store.orderIdExists(candidate))) {
             id = candidate;
             break;
           }
         }
-        if (!id) id = `${prefix}-${Date.now().toString(36).toUpperCase()}`;
+        if (!id) id = `${prefix}-${randomOrderSuffix(12)}`;
       }
 
       const now = Date.now();
@@ -1309,7 +1436,17 @@ async function createApp() {
       }
 
       const next = body.status;
-      if (next === current) return res.json(mapOrder(row));
+      if (next === current) {
+        // Asking for the status the order already has changes nothing, but the reply
+        // holds guest details and codes, so it needs the same sign-in as reading the order.
+        if (okStaff) return res.json(mapOrder(row));
+        const code = String(body.confirm || body.confirmCode || body.confirm_code || req.query.confirm || "").trim();
+        const c = await checkConfirm(row, cafe.id, code);
+        if (c === "ok") return res.json(mapOrder(row));
+        if (c === "locked") return sendError(res, 403, "CONFIRM_LOCKED", "Too many wrong codes. Please ask staff.");
+        if (hasStaffCreds) return sendError(res, staff.status, staff.code, staff.message);
+        return sendError(res, 401, "ORDER_AUTH_REQUIRED", "Provide confirm code or staff sign-in");
+      }
       if (current === "cancelled" || current === "paid") {
         return sendError(res, 409, "ORDER_CLOSED", "This order is already closed");
       }
@@ -1432,7 +1569,7 @@ async function createApp() {
 
   require("./routes/calls").register(app, store, routeDeps);
 
-  tabs.register(app, store, { ...routeDeps, checkRole, mapOrder, safeEqualStr, rateLimitScan, session });
+  tabs.register(app, store, { ...routeDeps, checkRole, mapOrder, safeEqualStr, rateLimitBill, session });
 
   require("./routes/reports").register(app, store, routeDeps);
 

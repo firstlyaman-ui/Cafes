@@ -120,7 +120,7 @@ function mapTab(tab, rows, mapOrder, { forGuest = false } = {}) {
 }
 
 function register(app, store, d) {
-  const { wrap, sendError, requireStaff, checkRole, mapOrder, safeEqualStr, rateLimitScan, session } = d;
+  const { wrap, sendError, requireStaff, checkRole, mapOrder, safeEqualStr, rateLimitBill, session } = d;
 
   // Staff: every open table bill, plus ones closed in the last minute (so a slip can be undone).
   app.get(
@@ -142,7 +142,7 @@ function register(app, store, d) {
   // One bill: staff, or a guest at the table with the bill's code.
   app.get(
     "/cafes/:slug/tabs/:id",
-    (req, res, next) => rateLimitScan(req, res, next),
+    (req, res, next) => rateLimitBill(req, res, next),
     wrap(async (req, res) => {
       const cafe = await store.getCafeBySlug(req.params.slug);
       if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
