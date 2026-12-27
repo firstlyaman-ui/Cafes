@@ -40,6 +40,15 @@ const createCafeSchema = z.object({
   owner_pin: z.string().min(4).optional(),
   staffPin: z.string().min(4).optional(),
   staff_pin: z.string().min(4).optional(),
+  /** Required by the route: 8+ characters, not the demo password. */
+  ownerPassword: z.string().max(128).optional(),
+  owner_password: z.string().max(128).optional(),
+  staffPassword: z.string().max(128).optional(),
+  staff_password: z.string().max(128).optional(),
+  ownerUser: z.string().max(64).optional(),
+  owner_user: z.string().max(64).optional(),
+  staffUser: z.string().max(64).optional(),
+  staff_user: z.string().max(64).optional(),
   orderingEnabled: z.boolean().optional(),
   ordering_enabled: z.union([z.number(), z.boolean()]).optional(),
 }).refine((b) => !!(b.slug || b.name), { message: "slug or name required" })
