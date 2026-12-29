@@ -13,6 +13,8 @@ before(async () => {
   staffH = { "X-Forwarded-For": "10.7.0.1", Authorization: `Bearer ${s.data.token}` };
   const o = await srv.call("POST", `/cafes/${SLUG}/verify-owner`, { body: { pin: "1234" }, headers: { "X-Forwarded-For": "10.7.0.2" } });
   ownerH = { "X-Forwarded-For": "10.7.0.2", Authorization: `Bearer ${o.data.token}` };
+  // This suite deliberately uses distinct tables 21–28. Configure its fictional cafe accordingly.
+  assert.equal((await srv.call("PATCH", `/cafes/${SLUG}`, {body: {tableCount: 30}, headers: ownerH})).status, 200);
 });
 after(async () => srv && srv.close());
 

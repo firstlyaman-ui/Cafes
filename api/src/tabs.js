@@ -94,7 +94,13 @@ const round2 = (n) => Math.round(n * 100) / 100;
 function mapTab(tab, rows, mapOrder, { forGuest = false } = {}) {
   const orders = rows.map(mapOrder).map((o) =>
     forGuest
-      ? { ...o, phone: "", confirmCode: "", whatsappOptIn: false, tabCode: "" }
+      ? {
+          id: o.id, table: o.table, status: o.status,
+          guestName: "Guest", // compatibility for old guest UIs; never the actual name
+          phone: "", confirmCode: "", whatsappOptIn: false, tabCode: "",
+          items: o.items.map((line) => ({ name: line.name, qty: line.qty, unitPrice: line.unitPrice })),
+          subtotal: o.subtotal, discount: o.discount, tax: o.tax, total: o.total,
+        }
       : o
   );
   const live = orders.filter((o) => o.status !== "cancelled");

@@ -2,6 +2,7 @@ import { Platform, Share } from "react-native";
 
 import { customerTableUrl } from "./appRole";
 import { gstHalfLabel, isGstSplit, money, offerLabel, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "./format";
+import { paymentConfirmed, paymentSummary } from "./paymentState";
 import type { CafeProfile, MenuItem, Order } from "./types";
 
 export function diningLabel(opt?: string): string {
@@ -16,6 +17,7 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
   const cur = cafe.currency || "USD";
   const lines = [
     cafe.name,
+    paymentConfirmed(order) ? (cafe.gstin ? "Tax invoice" : "Receipt") : "Order summary",
     ...(cafe.gstin ? [`GSTIN ${cafe.gstin}`] : []),
     ...(order.invoiceNo ? [`Bill no. ${order.invoiceNo}`] : []),
     `Order ${order.id}`,
@@ -45,7 +47,7 @@ export function buildReceiptText(cafe: CafeProfile, order: Order, menu: MenuItem
     lines.push(`${taxLabel(name, rate)}  ${money(order.tax, cur)}`);
   }
   lines.push(`Total  ${money(order.total, cur)}`);
-  if (order.status === "new") lines.push("Pay at the counter");
+  lines.push(paymentSummary(order));
   if (order.notes) lines.push(`Note: ${order.notes}`);
   if (cafe.fssai) lines.push(`FSSAI licence ${cafe.fssai}`);
   if (cafe.slug) {

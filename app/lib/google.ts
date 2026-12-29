@@ -42,10 +42,14 @@ export function ensureGa(): void {
 
 export function trackPageview(path: string, title?: string): void {
   if (!GA_ID || typeof window === "undefined") return;
+  // Avoid sending identifiers, confirmation codes or customer/staff activity.
+  if (path !== "/" && !/^\/c\/[^/]+(?:\/t\/\d+)?$/.test(path)) return;
+  if (window.location.search) return;
   ensureGa();
   try {
     window.gtag?.("event", "page_view", {
       page_path: path,
+      page_location: window.location.origin + path,
       page_title: title || path,
     });
   } catch {

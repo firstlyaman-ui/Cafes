@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /staff
+Disallow: /owner
+Disallow: /bill
+Disallow: /order
+Disallow: /confirmation
+Disallow: /checkout
+Disallow: /cart
+Sitemap: https://cafes.kedialabs.com/sitemap.xml

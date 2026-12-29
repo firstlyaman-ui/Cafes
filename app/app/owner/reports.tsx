@@ -1,5 +1,5 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Banner, Btn, Chip, Loading, Screen } from "@/components/ui";
@@ -31,7 +31,7 @@ function rangeFor(p: Preset) {
 
 const MATRIX: Record<NonNullable<ReportItem["matrix"]>, { label: string; tip: string; tone: string }> = {
   star: { label: "Star", tip: "Sells a lot and earns well. Keep it at the top of the menu.", tone: colors.ready },
-  plowhorse: { label: "Crowd-pleaser", tip: "Sells a lot but earns little. Try a small price rise or a cheaper recipe.", tone: colors.gold },
+  plowhorse: { label: "Crowd-pleaser", tip: "Sells a lot but earns little. Try a small price rise or a cheaper recipe.", tone: colors.goldText },
   puzzle: { label: "Hidden gem", tip: "Earns well but few order it. Add a photo or move it higher.", tone: "#3E6FB0" },
   dog: { label: "Slow", tip: "Sells little and earns little. Think about changing or dropping it.", tone: colors.danger },
 };
@@ -163,22 +163,30 @@ export default function Reports() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const range = useMemo(() => rangeFor(preset), [preset]);
+  const loadId = useRef(0);
+  const [lastUpdated, setLastUpdated] = useState(0);
 
   const load = useCallback(async () => {
+    const id = ++loadId.current;
     if (!slug || !ownerOk) return;
     setBusy(true);
     setErr("");
+    setReport(null);
     try {
-      setReport(await api.getReport(slug, range, ownerPin));
+      const next = await api.getReport(slug, range, ownerPin);
+      if (id !== loadId.current) return;
+      setReport(next);
+      setLastUpdated(Date.now());
     } catch (e: any) {
-      setErr(e?.message || "Could not load the report");
+      if (id === loadId.current) setErr(e?.message || "Could not load the report");
     } finally {
-      setBusy(false);
+      if (id === loadId.current) setBusy(false);
     }
   }, [slug, ownerOk, ownerPin, range]);
 
   useEffect(() => {
     void load();
+    return () => { loadId.current += 1; };
   }, [load]);
 
   if (!ready) return <Loading />;
@@ -204,10 +212,12 @@ export default function Reports() {
           <Btn
             label="Download orders (CSV)"
             variant="gold"
-            disabled={!report}
+            disabled={!report || busy}
             onPress={async () => {
               try {
+                const id = loadId.current;
                 const text = await api.getReportCsv(slug, range, ownerPin);
+                if (id !== loadId.current) return;
                 const day = new Date(range.from).toISOString().slice(0, 10);
                 await downloadCsv(text, `${slug}-orders-${day}.csv`);
               } catch (e: any) {
@@ -227,6 +237,7 @@ export default function Reports() {
         </Pressable>
       </View>
 
+      {report && lastUpdated ? <Text style={styles.hint}>Last updated {new Date(lastUpdated).toLocaleTimeString()} · date range uses this device’s time zone.</Text> : null}
       {!apiOnline ? <Banner kind="err">Reports need a connection to the server.</Banner> : null}
       {err ? <Banner kind="err">{err}</Banner> : null}
       {!report && busy ? <Loading /> : null}
@@ -244,8 +255,8 @@ export default function Reports() {
             />
           </View>
 
-          <Section title="Daily close" hint="Count the cash drawer against the first line before you close.">
-            <Row k="Cash you should have" v={m(report.close.cashExpected)} strong />
+          <Section title="Sales payment breakdown" hint="Recorded paid orders in this period. This is not a reconciled cash drawer or a closed shift.">
+            <Row k="Recorded cash sales" v={m(report.close.cashExpected)} strong />
             <Row k="UPI" v={m(report.close.upi)} />
             <Row k="Card" v={m(report.close.card)} />
             <Row k="Total sales" v={m(report.close.sales)} strong />

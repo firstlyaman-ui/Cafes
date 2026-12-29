@@ -211,6 +211,7 @@ const placeOrderSchema = z.object({
   items: z.array(orderLineSchema).min(1, "items required"),
   subtotal: z.union([z.number(), z.string()]).optional(),
   tax: z.union([z.number(), z.string()]).optional(),
+  expectedTotal: z.number().finite().nonnegative().optional(),
   total: z.union([z.number(), z.string()]).optional(),
   estimatedWait: z.union([z.number(), z.string()]).optional(),
   estimated_wait: z.union([z.number(), z.string()]).optional(),

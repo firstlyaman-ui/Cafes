@@ -540,7 +540,8 @@ const rateLimitPin = createRateLimiter({
 
 function securityHeaders(_req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   next();
 }
@@ -557,7 +558,9 @@ function wrap(fn) {
  * same table, dining option, guest name, phone, notes and the same items with quantities.
  */
 function sameOrderPayload(existing, body) {
-  const tableNo = String(body.table || body.table_no || "01").replace(/\D/g, "").padStart(2, "0") || "01";
+  const rawTable = String(body.table ?? body.table_no ?? "01");
+  if (!/^\d{1,3}$/.test(rawTable)) return false;
+  const tableNo = String(Number(rawTable)).padStart(2, "0");
   if (tableNo !== String(existing.table_no || "")) return false;
   const diningRaw = String(body.diningOption || body.dining_option || "dine_in").toLowerCase();
   const dining = diningRaw === "takeaway" || diningRaw === "take_away" ? "takeaway" : "dine_in";
@@ -1227,6 +1230,11 @@ async function createApp() {
       const parsed = placeOrderSchema.safeParse(req.body || {});
       if (!parsed.success) return fromZod(res, parsed.error);
       const b = parsed.data;
+      const rawTable = String(b.table ?? b.table_no ?? "01");
+      const tableNumber = Number(rawTable);
+      if (!/^\d{1,3}$/.test(rawTable) || !Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > Math.max(1, Number(cafe.table_count) || 8)) {
+        return sendError(res, 400, "VALIDATION_ERROR", "Choose a valid table number");
+      }
       const lines = b.items;
       if (lines.length > MAX_ORDER_LINES) {
         return sendError(res, 400, "VALIDATION_ERROR", "An order can have at most " + MAX_ORDER_LINES + " lines");
@@ -1275,10 +1283,15 @@ async function createApp() {
         now: Date.now(),
       });
       if (offer.error) return sendError(res, 400, "OFFER_INVALID", offer.error);
+      const priced = offers.applyDiscount(base, offer.discount);
+      // Optional compatibility-safe quote assertion; old clients still work.
+      // Never consume a coupon or create an order when the reviewed total changed.
+      if (b.expectedTotal !== undefined && Math.round(b.expectedTotal * 100) !== Math.round(priced.total * 100)) {
+        return sendError(res, 409, "PRICE_CHANGED", "The menu or offer price changed. Review the refreshed order total before ordering.");
+      }
       if (offer.promoId && !(await offers.usePromo(store, offer.promoId))) {
         return sendError(res, 400, "OFFER_INVALID", "That code has been used up");
       }
-      const priced = offers.applyDiscount(base, offer.discount);
       const clientWait = Number(b.estimatedWait || b.estimated_wait);
       const wait = Number.isFinite(clientWait) && clientWait > 0
         ? Math.max(priced.estimatedWait, Math.min(120, clientWait))
@@ -1300,7 +1313,7 @@ async function createApp() {
       }
 
       const now = Date.now();
-      const tableNo = String(b.table || b.table_no || "01").replace(/\D/g, "").padStart(2, "0") || "01";
+      const tableNo = String(tableNumber).padStart(2, "0");
       const diningRaw = String(b.diningOption || b.dining_option || "dine_in").toLowerCase();
       const diningOption = diningRaw === "takeaway" || diningRaw === "take_away" ? "takeaway" : "dine_in";
       // Always mint confirm code server-side (ignore client-supplied to avoid collisions / guessing)
@@ -1597,10 +1610,10 @@ async function createApp() {
 
   // Final error middleware (after wrap() rejections)
   app.use((err, _req, res, _next) => {
-    console.error(err);
+    console.error("API request failed", { status: Number(err.status || 500), code: String(err.code || "INTERNAL") });
     if (res.headersSent) return;
     const status = err.status || err.statusCode || 500;
-    sendError(res, status, err.code || "INTERNAL", err.message || "Internal error");
+    sendError(res, status, status >= 500 ? "INTERNAL" : (err.code || "INTERNAL"), status >= 500 ? "Internal error" : (err.message || "Request failed"));
   });
 
   cachedApp = app;

@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import Head from "expo-router/head";
 import { StatusBar } from "expo-status-bar";
 
 import { RoleGuard } from "@/components/RoleGuard";
@@ -12,6 +13,7 @@ export const unstable_settings = {
 export default function RootLayout() {
   return (
     <StoreProvider>
+      <Head><title>Cafes — QR menus and table ordering</title></Head>
       <StatusBar style="dark" />
       <RoleGuard>
         <Stack

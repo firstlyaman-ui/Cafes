@@ -20,8 +20,9 @@ import type { DiningOption } from "@/lib/types";
 
 export default function Checkout() {
   const params = useLocalSearchParams<{ table?: string; slug?: string }>();
-  const { cart, items, cafe, guest, cartTable, ready, placeOrder, cafeSlug, apiOnline, lang } = useStore();
-  const table = padTable(String(params.table || cartTable || "04"));
+  const { cart, items, cafe, guest, cartTable, ready, placeOrder, cafeSlug, apiOnline, lang, loadCafe } = useStore();
+  const rawTable = String(params.table || cartTable || "04");
+  const table = padTable(rawTable);
   const [name, setName] = useState(guest.name);
   const [phone, setPhone] = useState(guest.phone);
   const [notes, setNotes] = useState("");
@@ -133,7 +134,8 @@ export default function Checkout() {
   const upiOn = !!cafe.upiId && cur === "INR" && !cafe.cashOnly;
   const orderingOn = cafe.orderingEnabled !== false;
   const callEnded = lastCallExpired(cafe);
-  const canOrder = orderingOn && !callEnded;
+  const validTable = /^\d{1,3}$/.test(rawTable) && Number.isInteger(Number(rawTable)) && Number(rawTable) >= 1 && Number(rawTable) <= cafe.tableCount;
+  const canOrder = orderingOn && !callEnded && validTable;
 
   if (!ready) return <Loading />;
 
@@ -151,7 +153,7 @@ export default function Checkout() {
 
   const submit = async () => {
     if (!canOrder) {
-      setErr(callEnded ? cafe.lastCallMessage || t(lang, "orderingClosed") : t(lang, "orderingPaused"));
+      setErr(!validTable ? "Invalid table. Scan the QR at your table again." : callEnded ? cafe.lastCallMessage || t(lang, "orderingClosed") : t(lang, "orderingPaused"));
       void hapticError();
       return;
     }
@@ -171,6 +173,7 @@ export default function Checkout() {
         whatsappOptIn: offers && phone.replace(/\D/g, "").length >= 10,
         promoCode: !useReward && promo ? promo.code : undefined,
         useReward: useReward && !!stamps?.rewardReady,
+        expectedTotal: totals.total,
       });
       if (!order) {
         setErr(t(lang, "orderFailed"));
@@ -188,6 +191,13 @@ export default function Checkout() {
       });
       router.replace(`/order/${order.id}?confirm=${encodeURIComponent(order.confirmCode || "")}` as any);
     } catch (e: any) {
+      if (e?.code === "PRICE_CHANGED") {
+        await loadCafe(slug);
+        setPromo(null);
+        setUseReward(false);
+        setErr("Price or offer changed. Review the updated bag and reapply any offer before submitting again.");
+        return;
+      }
       setErr(e?.message || t(lang, "orderFailed"));
       void hapticError();
     } finally {

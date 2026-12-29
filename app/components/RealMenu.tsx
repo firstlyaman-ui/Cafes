@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight, Minus, Plus } from "@/components/Icon";
 import { comboLine } from "@/lib/combo";
 import { money, tableLabel } from "@/lib/format";
 import { categoryName, itemDescription, itemName, t, vegKind } from "@/lib/i18n";
-import { colors, fonts } from "@/lib/theme";
+import { accentForeground, colors, fonts } from "@/lib/theme";
 import type { MenuCategory, MenuItem, MenuLang } from "@/lib/types";
 
 /**
@@ -79,21 +79,21 @@ export function AddControl({
     return (
       <View style={[styles.stepper, { backgroundColor: accent, borderColor: accent }]}>
         <Pressable onPress={onLess} style={styles.stepBtn} accessibilityRole="button" accessibilityLabel={`One less ${name}`} hitSlop={6}>
-          <Minus size={16} color={colors.white} strokeWidth={2.5} />
+          <Minus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>
-        <Text style={styles.stepQty} accessibilityLiveRegion="polite">
+        <Text style={[styles.stepQty, {color: accentForeground(accent)}]} accessibilityLiveRegion="polite">
           {qty}
         </Text>
         <Pressable onPress={onAdd} style={styles.stepBtn} accessibilityRole="button" accessibilityLabel={`One more ${name}`} hitSlop={6}>
-          <Plus size={16} color={colors.white} strokeWidth={2.5} />
+          <Plus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>
       </View>
     );
   }
   return (
-    <Pressable onPress={onAdd} style={[styles.add, { borderColor: accent }]} accessibilityRole="button" accessibilityLabel={`${label} ${name}`}>
-      <Text style={[styles.addTxt, { color: accent }]}>{label.toUpperCase()}</Text>
-      <Plus size={14} color={accent} strokeWidth={2.75} />
+    <Pressable onPress={onAdd} style={[styles.add, { borderColor: colors.controlLine }]} accessibilityRole="button" accessibilityLabel={`${label} ${name}`}>
+      <Text style={[styles.addTxt, { color: colors.ink }]}>{label.toUpperCase()}</Text>
+      <Plus size={14} color={colors.ink} strokeWidth={2.75} />
     </Pressable>
   );
 }
@@ -132,13 +132,14 @@ export function MenuRow({
   const combo = comboLine(item, all, lang, currency);
   const badge = bestseller ? `★ ${t(lang, "bestseller")}` : item.tags.includes("popular") ? t(lang, "popular") : "";
   return (
-    <Pressable
-      onPress={soldOut ? undefined : onOpen}
-      style={({ pressed }) => [styles.row, soldOut && { opacity: 0.5 }, pressed && !soldOut && { backgroundColor: "#F8F3E9" }]}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, ${money(item.price, currency)}${soldOut ? `, ${t(lang, "soldOut")}` : ""}`}
-    >
-      <View style={styles.rowText}>
+    <View style={styles.row}>
+      <Pressable
+        style={styles.rowText}
+        onPress={soldOut ? undefined : onOpen}
+        disabled={soldOut}
+        accessibilityRole={soldOut ? undefined : "button"}
+        accessibilityLabel={`${name}, ${money(item.price, currency)}${soldOut ? `, ${t(lang, "soldOut")}` : ""}`}
+      >
         <View style={styles.nameLine}>
           <View style={styles.dot}>
             <VegDot kind={vegKind(item)} size={12} />
@@ -155,10 +156,10 @@ export function MenuRow({
         {combo ? <Text style={styles.combo}>{combo}</Text> : null}
         <View style={styles.metaLine}>
           {soldOut ? <Text style={styles.soldOut}>{t(lang, "soldOutToday")}</Text> : null}
-          {!soldOut && badge ? <Text style={[styles.badge, { color: accent }]}>{badge}</Text> : null}
+          {!soldOut && badge ? <Text style={[styles.badge, { color: colors.goldText }]}>{badge}</Text> : null}
           {!soldOut && options ? <Text style={styles.meta}>{t(lang, "options")}</Text> : null}
         </View>
-      </View>
+      </Pressable>
       <View style={styles.side}>
         {item.image ? <Image source={{ uri: item.image }} style={styles.thumb} accessibilityIgnoresInvertColors /> : null}
         {canOrder && !soldOut ? (
@@ -167,7 +168,7 @@ export function MenuRow({
           </View>
         ) : null}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -324,7 +325,7 @@ export function RealMenu({
             <Image source={{ uri: cafe.logoUrl }} style={styles.coverLogo} accessibilityLabel={`${cafe.name} logo`} />
           ) : (
             <View style={[styles.coverMark, { borderColor: accent }]}>
-              <Text style={[styles.coverLetter, { color: accent }]}>{(cafe.name[0] || "C").toUpperCase()}</Text>
+              <Text style={[styles.coverLetter, { color: colors.goldText }]}>{(cafe.name[0] || "C").toUpperCase()}</Text>
             </View>
           )}
           <Text style={styles.coverName}>{cafe.name}</Text>
@@ -333,7 +334,7 @@ export function RealMenu({
           {cafe.hours ? <Text style={styles.coverInfo}>{cafe.hours}</Text> : null}
           {cafe.address ? <Text style={styles.coverInfo}>{cafe.address}</Text> : null}
           <View style={[styles.tablePill, { borderColor: accent }]}>
-            <Text style={[styles.tablePillTxt, { color: accent }]}>{tableLabel(table)}</Text>
+            <Text style={[styles.tablePillTxt, { color: colors.goldText }]}>{tableLabel(table)}</Text>
           </View>
 
           <View style={{ marginTop: 18 }}>
@@ -353,7 +354,7 @@ export function RealMenu({
                         <Image source={{ uri: item.image }} style={styles.favImg} />
                       ) : (
                         <View style={[styles.favImg, { backgroundColor: "#F3EDE2", alignItems: "center", justifyContent: "center" }]}>
-                          <Text style={[styles.coverLetter, { fontSize: 28, color: accent }]}>{name[0]}</Text>
+                          <Text style={[styles.coverLetter, { fontSize: 28, color: colors.goldText }]}>{name[0]}</Text>
                         </View>
                       )}
                       <Text style={styles.favName} numberOfLines={2}>
@@ -525,7 +526,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    minHeight: 34,
+    minHeight: 44,
     minWidth: 76,
     paddingHorizontal: 12,
     borderRadius: 17,
@@ -538,8 +539,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   addTxt: { fontSize: 13, fontWeight: "800", letterSpacing: 0.8 },
-  stepper: { flexDirection: "row", alignItems: "center", minHeight: 34, minWidth: 84, borderRadius: 17, borderWidth: 1.5, justifyContent: "space-between" },
-  stepBtn: { width: 30, height: 34, alignItems: "center", justifyContent: "center" },
+  stepper: { flexDirection: "row", alignItems: "center", minHeight: 44, minWidth: 84, borderRadius: 17, borderWidth: 1.5, justifyContent: "space-between" },
+  stepBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   stepQty: { color: colors.white, fontSize: 15, fontWeight: "800", minWidth: 16, textAlign: "center" },
 
   turn: { flexDirection: "row", alignItems: "center", marginTop: 22, gap: 8 },

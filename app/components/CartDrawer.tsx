@@ -6,7 +6,7 @@ import { BagLines } from "@/components/BagLines";
 import { cartTotals, money, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
-import { colors, fonts } from "@/lib/theme";
+import { accentForeground, colors, fonts } from "@/lib/theme";
 import { X } from "@/components/Icon";
 
 export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: () => void; table?: string }) {
@@ -20,8 +20,8 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.bak}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close your order" />
-        <View style={[styles.sheet, { width: drawerW }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} focusable={false} />
+        <View role="dialog" accessibilityLabel="Your order" accessibilityViewIsModal style={[styles.sheet, { width: drawerW }]}>
           <View style={styles.grip} />
           <View style={styles.head}>
             <View style={{ flex: 1 }}>
@@ -49,10 +49,10 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
             disabled={!cart.length}
             style={[styles.cta, { backgroundColor: accent }, !cart.length && { opacity: 0.4 }]}
             accessibilityRole="button"
-            accessibilityLabel={`Place order, ${money(totals.total, cur)}`}
+            accessibilityLabel={`Review order, ${money(totals.total, cur)}`}
           >
-            <Text style={styles.ctaTxt}>Place order</Text>
-            <Text style={styles.ctaPrice}>{money(totals.total, cur)}  ›</Text>
+            <Text style={[styles.ctaTxt, {color: accentForeground(accent)}]}>Review order</Text>
+            <Text style={[styles.ctaPrice, {color: accentForeground(accent)}]}>{money(totals.total, cur)}  ›</Text>
           </Pressable>
         </View>
       </View>
@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
   headTitle: { fontFamily: fonts.serif, color: colors.ink, fontSize: 22, fontWeight: "600" },
   headSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  x: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.wash },
+  x: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: colors.wash },
   cta: {
     margin: 14,
     minHeight: 52,

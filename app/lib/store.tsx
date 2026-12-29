@@ -289,6 +289,7 @@ function mergeOrders(prev: Order[], changed: Order[]): Order[] {
 interface Store extends Persist {
   ready: boolean;
   apiOnline: boolean;
+  staffLastSync: number;
   cafeList: api.ApiCafeListItem[];
   ownerOk: boolean;
   staffOk: boolean;
@@ -327,6 +328,7 @@ interface Store extends Persist {
     whatsappOptIn?: boolean;
     promoCode?: string;
     useReward?: boolean;
+    expectedTotal?: number;
   }) => Promise<Order | null>;
   setOrderStatus: (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => Promise<{ ok: true } | { ok: false; error: string }>;
   undoOrderStatus: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -335,7 +337,7 @@ interface Store extends Persist {
   mustChangePassword: boolean;
   setMustChangePassword: (v: boolean) => void;
   fetchGuestOrder: (id: string, confirm?: string) => Promise<{ ok: true; order: Order } | { ok: false; error: string; status?: number }>;
-  rejectOrder: (id: string, reason?: string) => Promise<void>;
+  rejectOrder: (id: string, reason?: string) => Promise<StoreResult>;
   /** Staff accept a new order so the kitchen can start it. */
   acceptOrder: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Guest asks for a waiter or the bill. */
@@ -365,6 +367,8 @@ interface Store extends Persist {
 }
 
 const Ctx = createContext<Store | null>(null);
+// Local simulations are permitted only in an explicit development build.
+const OFFLINE_DEMO = typeof __DEV__ !== "undefined" && __DEV__ && process.env.EXPO_PUBLIC_OFFLINE_DEMO === "true";
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<Persist>(() => localDefaults());
@@ -373,6 +377,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cafeList, setCafeList] = useState<api.ApiCafeListItem[]>([]);
   const [ownerOk, setOwnerOk] = useState(false);
   const [staffOk, setStaffOk] = useState(false);
+  const [staffLastSync, setStaffLastSync] = useState(0);
+  const lastOrdersSync = useRef(0);
+  const pollScope = useRef({ orders: "", calls: "", tabs: "" });
+  const loadSequence = useRef(0);
   const [ownerPin, setOwnerPin] = useState(OWNER_PIN);
   const [staffPin, setStaffPin] = useState(STAFF_PIN);
   /** The owner signed in with the starting password; the owner screen asks them to change it. */
@@ -412,11 +420,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const loadCafe = useCallback(
     async (slug: string) => {
+      const seq = ++loadSequence.current;
       const online = await api.healthCheck();
+      if (seq !== loadSequence.current) return;
       setApiOnline(online);
       if (online) {
         try {
           const data = await api.getCafe(slug);
+          if (seq !== loadSequence.current) return;
           applyCafePayload(
             slug,
             { ...mapApiCafe(data.cafe), bestsellers: data.bestsellers || [] },
@@ -430,9 +441,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           console.warn("[cafes] loadCafe API failed", e);
         }
       }
-      // offline / missing: velvet-bean local seed only
+      if (seq !== loadSequence.current) return;
+      setApiOnline(false);
+      if (cafeFromApiRef.current && stateRef.current.cafeSlug === slug) {
+        setState((s) => ({ ...s, cafe: { ...s.cafe, orderingEnabled: false } }));
+        return;
+      }
+      // Never substitute demo credentials or writable seed data for a failed live café.
       cafeFromApiRef.current = false;
-      if (slug === DEFAULT_SLUG || slug === demoCafe.slug) {
+      if (OFFLINE_DEMO && (slug === DEFAULT_SLUG || slug === demoCafe.slug)) {
         const d = localDefaults(DEFAULT_SLUG);
         applyCafePayload(DEFAULT_SLUG, d.cafe, d.categories, d.items, false);
         setState((s) => ({ ...s, orders: demoOrders() }));
@@ -443,7 +460,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           {
             slug,
             name: slug,
-            tagline: "Offline — start the API on :8787",
+            tagline: "Connection unavailable. Try again or ask café staff.",
             accentColor: "#E8B62C",
             hours: "",
             address: "",
@@ -455,7 +472,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             taxRate: 0.08,
             altMilkPrice: 0.5,
             extraShotPrice: 0.75,
-            orderingEnabled: true,
+            orderingEnabled: false,
             headerMessages: [],
             guestStatusEnabled: false,
             lastCallEnabled: false,
@@ -540,8 +557,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const refreshOrders = useCallback(async () => {
     const s = stateRef.current;
-    if (!apiOnlineRef.current) return;
+    if (!apiOnlineRef.current || !staffOkRef.current) return;
     const key = `${s.cafeSlug}|${staffPinRef.current}`;
+    if (pollScope.current.orders) return;
+    pollScope.current.orders = key;
     const cur = ordersCursorRef.current && ordersCursorRef.current.key === key ? ordersCursorRef.current : null;
     try {
       const rows = (
@@ -551,16 +570,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           cur ? { since: cur.since } : { from: Date.now() - ORDERS_LOOKBACK_MS },
         )
       ).map(mapApiOrder);
+      if (!staffOkRef.current || key !== `${stateRef.current.cafeSlug}|${staffPinRef.current}`) return;
+      lastOrdersSync.current = Date.now();
+      setStaffLastSync(lastOrdersSync.current);
       const newest = rows.reduce((m, o) => Math.max(m, o.updatedAt || 0), cur?.since || 0);
       // A little overlap so a change saved in the same instant isn't missed; repeats merge by id.
       ordersCursorRef.current = { key, since: Math.max(0, newest - 2000) };
       setState((prev) => ({ ...prev, orders: cur ? mergeOrders(prev.orders, rows) : mergeOrders([], rows) }));
     } catch (e: any) {
       console.warn("[cafes] refreshOrders failed", e);
-      if (e?.code === "SESSION_EXPIRED") {
+      if (key === `${stateRef.current.cafeSlug}|${staffPinRef.current}` && e?.code === "SESSION_EXPIRED") {
         setStaffOk(false);
         staffOkRef.current = false;
       }
+    } finally {
+      if (pollScope.current.orders === key) pollScope.current.orders = "";
     }
   }, []);
 
@@ -637,6 +661,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const saveCafe = useCallback(
     async (p: Partial<CafeProfile>): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
       const s = stateRef.current;
       const next = { ...s.cafe, ...p };
       // Optimistic: profile + cafe list (landing / switchers) so rename shows everywhere immediately
@@ -670,6 +695,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addCategory = useCallback(async (name: string): Promise<StoreResult & { id?: string }> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
     const trimmed = name.trim();
     if (!trimmed) return { ok: false, error: "Category name is required" };
     const s = stateRef.current;
@@ -693,6 +719,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const renameCategory = useCallback(
     async (id: string, name: string, opts?: { immediate?: boolean }): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
       const trimmed = name;
       patch((s) => ({
         ...s,
@@ -737,6 +764,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteCategory = useCallback(
     async (id: string): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
       const snap = stateRef.current;
       const removedCats = snap.categories.filter((c) => c.id === id);
       const removedItems = snap.items.filter((i) => i.categoryId === id);
@@ -767,6 +795,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const upsertItem = useCallback(
     async (item: MenuItem): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
       if (!item.name.trim()) return { ok: false, error: "Item name is required" };
       if (!item.categoryId) return { ok: false, error: "Pick a category" };
       const price = Number(item.price);
@@ -838,6 +867,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteItem = useCallback(
     async (id: string): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
       const snap = stateRef.current;
       const removed = snap.items.find((i) => i.id === id);
       patch((s) => ({ ...s, items: s.items.filter((i) => i.id !== id) }));
@@ -859,6 +889,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const restoreDemo = useCallback(async (): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
     const slug = stateRef.current.cafeSlug || DEFAULT_SLUG;
     if (apiOnlineRef.current) {
       try {
@@ -1002,6 +1033,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       whatsappOptIn?: boolean;
       promoCode?: string;
       useReward?: boolean;
+      expectedTotal?: number;
     }) => {
       const s = stateRef.current;
       if (!s.cart.length) return null;
@@ -1013,11 +1045,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) {
         return null;
       }
-      // Drop sold-out lines
+      // Never place a different order than the guest reviewed.
       const sellable = s.cart.filter((line) => {
         const item = s.items.find((i) => i.id === line.itemId);
         return item && item.available !== false;
       });
+      if (sellable.length !== s.cart.length) throw new Error("One or more items are no longer available. Review your bag and remove unavailable items before ordering.");
       if (!sellable.length) return null;
       const totals = cartTotals(sellable, s.items, s.cafe);
       const items = sellable
@@ -1061,13 +1094,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // Only the offline demo (menu never reached the server) keeps an order on the phone.
       // A real cafe's order must reach the server, or the guest is told it didn't.
       const offlineDemo =
-        !cafeFromApiRef.current && (s.cafeSlug === DEFAULT_SLUG || s.cafeSlug === demoCafe.slug);
+        OFFLINE_DEMO && !cafeFromApiRef.current && (s.cafeSlug === DEFAULT_SLUG || s.cafeSlug === demoCafe.slug);
 
       if (!offlineDemo) {
-        const sig = JSON.stringify([s.cafeSlug, input.table, diningOption, sellable.map((l) => [l.itemId, l.qty, selectionsKey(l.selections || [])])]);
-        if (!pendingOrderRef.current || pendingOrderRef.current.sig !== sig) {
-          pendingOrderRef.current = { sig, key: newClientKey() };
+        const sig = JSON.stringify([s.cafeSlug, input.table, diningOption, input.guestName.trim(), input.phone.trim(), input.notes.trim(), input.whatsappOptIn === true, input.promoCode || "", input.useReward === true, input.expectedTotal, sellable.map((l) => [l.itemId, l.qty, l.milk, l.extraShot, selectionsKey(l.selections || [])])]);
+        if (pendingOrderRef.current && pendingOrderRef.current.sig !== sig) {
+          throw new Error("An earlier order has not been confirmed yet. Check with staff before changing or sending another order.");
         }
+        if (!pendingOrderRef.current) pendingOrderRef.current = { sig, key: newClientKey() };
         const clientKey = pendingOrderRef.current.key;
         const body = {
           clientKey,
@@ -1077,6 +1111,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           notes: localOrder.notes,
           items,
           diningOption,
+          expectedTotal: input.expectedTotal,
           whatsappOptIn: input.whatsappOptIn === true && !!localOrder.phone,
           ...(input.useReward ? { useReward: true } : input.promoCode ? { promoCode: input.promoCode } : {}),
         };
@@ -1096,9 +1131,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           console.warn("[cafes] placeOrder failed", lastErr);
           if (isRetryable(lastErr)) {
             throw new Error(
-              "Your order hasn't reached the cafe yet. Check your connection and tap Place order again. It won't be sent twice.",
+              "The cafe has not confirmed your order yet. Check with staff before sending another order.",
             );
           }
+          if ((lastErr as {code?: string})?.code !== "IDEMPOTENCY_CONFLICT") pendingOrderRef.current = null;
           throw lastErr instanceof Error ? lastErr : new Error("Could not place order. Please try again.");
         }
         pendingOrderRef.current = null;
@@ -1133,6 +1169,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setOrderStatus = useCallback(async (id: string, status: OrderStatus, paymentMethod?: PaymentMethod) => {
+    if (!apiOnlineRef.current || Date.now() - lastOrdersSync.current > 30000) return { ok: false as const, error: "Order board is not up to date. Wait for sync before changing status." };
     const prevStatus = stateRef.current.orders.find((o) => o.id === id)?.status;
     patch((s) => ({
       ...s,
@@ -1191,37 +1228,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const rejectOrder = useCallback(async (id: string, reason?: string) => {
-    const prev = stateRef.current.orders.find((o) => o.id === id);
-    patch((s) => ({
-      ...s,
-      orders: s.orders.map((o) => (o.id === id ? { ...o, status: "cancelled" as OrderStatus } : o)),
-    }));
-    if (apiOnlineRef.current) {
-      try {
-        const updated = mapApiOrder(
-          await api.cancelOrderApi(stateRef.current.cafeSlug, id, { staffPin: staffPinRef.current, reason }),
-        );
-        patch((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? updated : o)) }));
-      } catch (e) {
-        console.warn(e);
-        if (prev) {
-          patch((s) => ({
-            ...s,
-            orders: s.orders.map((o) => (o.id === id ? { ...o, status: prev.status } : o)),
-          }));
-        }
-      }
-    }
+  const rejectOrder = useCallback(async (id: string, reason?: string): Promise<StoreResult> => {
+    if (!apiOnlineRef.current || Date.now() - lastOrdersSync.current > 30000) return { ok: false, error: "Board not up to date. Wait for sync before cancelling." };
+    try {
+      const updated = mapApiOrder(await api.cancelOrderApi(stateRef.current.cafeSlug, id, { staffPin: staffPinRef.current, reason }));
+      patch((s) => ({ ...s, orders: s.orders.map((o) => o.id === id ? updated : o) }));
+      return {ok: true};
+    } catch (e) { return { ok: false, error: errMsg(e, "Could not cancel order") }; }
   }, [patch]);
 
   const acceptOrder = useCallback(async (id: string) => {
+    if (!apiOnlineRef.current || Date.now() - lastOrdersSync.current > 30000) return { ok: false as const, error: "Order board is not up to date. Wait for sync before accepting." };
     const prev = stateRef.current.orders.find((o) => o.id === id);
     patch((s) => ({
       ...s,
       orders: s.orders.map((o) => (o.id === id ? { ...o, acceptedAt: Date.now() } : o)),
     }));
-    if (!apiOnlineRef.current) return { ok: true as const };
     try {
       const updated = mapApiOrder(
         await api.acceptOrderApi(stateRef.current.cafeSlug, id, staffPinRef.current),
@@ -1238,8 +1260,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshCalls = useCallback(async () => {
     if (!apiOnlineRef.current || !staffOkRef.current) return;
     try {
-      const list = await api.listCallsApi(stateRef.current.cafeSlug, staffPinRef.current);
-      setCalls(Array.isArray(list) ? (list as ServiceCall[]) : []);
+      const slug = stateRef.current.cafeSlug, cred = staffPinRef.current;
+      const key = `${slug}|${cred}`;
+      if (pollScope.current.calls) return;
+      pollScope.current.calls = key;
+      try {
+        const list = await api.listCallsApi(slug, cred);
+        if (staffOkRef.current && key === `${stateRef.current.cafeSlug}|${staffPinRef.current}`) setCalls(Array.isArray(list) ? (list as ServiceCall[]) : []);
+      } finally { if (pollScope.current.calls === key) pollScope.current.calls = ""; }
     } catch (e) {
       console.warn(e);
     }
@@ -1258,14 +1286,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshTabs = useCallback(async () => {
     if (!apiOnlineRef.current || !staffOkRef.current) return;
     try {
-      const list = await api.listTabsApi(stateRef.current.cafeSlug, staffPinRef.current);
-      setTabs(Array.isArray(list) ? list.map(mapApiTab) : []);
+      const slug = stateRef.current.cafeSlug, cred = staffPinRef.current;
+      const key = `${slug}|${cred}`;
+      if (pollScope.current.tabs) return;
+      pollScope.current.tabs = key;
+      try {
+        const list = await api.listTabsApi(slug, cred);
+        if (staffOkRef.current && key === `${stateRef.current.cafeSlug}|${staffPinRef.current}`) setTabs(Array.isArray(list) ? list.map(mapApiTab) : []);
+      } finally { if (pollScope.current.tabs === key) pollScope.current.tabs = ""; }
     } catch (e) {
       console.warn(e);
     }
   }, []);
+  useEffect(() => {
+    setCalls([]);
+    setTabs([]);
+    ordersCursorRef.current = null;
+    lastOrdersSync.current = 0;
+    setStaffLastSync(0);
+    if (!staffOk) {
+      // Do not retain staff order data in a signed-out customer view.
+      setState((s) => ({ ...s, orders: [] }));
+    }
+  }, [staffOk, state.cafeSlug, staffPin]);
   const closeTab = useCallback(async (id: string, method: PaymentMethod) => {
-    if (!apiOnlineRef.current) return { ok: false as const, error: "No connection. Try again in a moment." };
+    if (!apiOnlineRef.current || Date.now()-lastOrdersSync.current > 30000) return { ok: false as const, error: "Board not up to date. Wait for sync before closing bills." };
     try {
       const t = await api.closeTabApi(stateRef.current.cafeSlug, id, method, staffPinRef.current);
       const bill = mapApiTab(t);
@@ -1323,6 +1368,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setCategoryHindi = useCallback(async (id: string, nameHi: string): Promise<StoreResult> => {
+      if (!apiOnlineRef.current && !OFFLINE_DEMO) return {ok: false, error: "Connection unavailable. No live changes were saved."};
     const v = nameHi.trim();
     patch((s) => ({ ...s, categories: s.categories.map((c) => (c.id === id ? { ...c, nameHi: v } : c)) }));
     if (!apiOnlineRef.current) return { ok: true };
@@ -1335,6 +1381,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [patch]);
 
   const cancelGuestOrder = useCallback(async (id: string, confirm?: string) => {
+    if (!apiOnlineRef.current) return {ok: false as const, error: "No connection. Cancellation has not been confirmed; ask staff."};
     const prev = stateRef.current.orders.find((o) => o.id === id);
     const code = confirm || prev?.confirmCode || "";
     if (prev && prev.status !== "new") {
@@ -1365,7 +1412,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   /** Only the offline demo (menu never reached the server) may use the built-in demo PIN. */
   const offlineDemoNow = () =>
-    !cafeFromApiRef.current &&
+    OFFLINE_DEMO && !cafeFromApiRef.current &&
     (stateRef.current.cafeSlug === DEFAULT_SLUG || stateRef.current.cafeSlug === demoCafe.slug);
 
   const verifyOwnerPin = useCallback(async (pin: string) => {
@@ -1407,6 +1454,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (input: { role: "owner" | "staff"; userId: string; password: string; pin: string }) => {
       try {
         if (!apiOnlineRef.current) {
+          if (!OFFLINE_DEMO) return { ok: false as const, error: "Connection unavailable. Sign-in requires the server." };
           // Offline demo: cafe1/2/3 + pass + 1234 map to seeded slugs
           const map: Record<string, string> = {
             cafe1: "velvet-bean",
@@ -1511,6 +1559,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...state,
       ready,
       apiOnline,
+      staffLastSync,
       cafeList,
       ownerOk,
       staffOk,
@@ -1570,6 +1619,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       state,
       ready,
       apiOnline,
+      staffLastSync,
       cafeList,
       ownerOk,
       staffOk,

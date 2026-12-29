@@ -346,7 +346,7 @@ export function Toggle({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={[styles.toggle, on && { backgroundColor: colors.ink }]}>
+    <Pressable onPress={onPress} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={label} style={[styles.toggle, on && { backgroundColor: colors.ink }]}>
       <Text style={[styles.toggleTxt, on && { color: colors.white }]}>{label}</Text>
     </Pressable>
   );
@@ -363,7 +363,7 @@ export function Banner({
   const bg = kind === "ok" ? colors.readySoft : kind === "err" ? colors.dangerSoft : colors.wash;
   const fg = kind === "ok" ? colors.ready : kind === "err" ? colors.danger : colors.ink;
   return (
-    <View style={[styles.banner, { backgroundColor: bg, borderColor: fg }]}>
+    <View accessibilityRole={kind === "err" ? "alert" : undefined} accessibilityLiveRegion={kind === "err" ? "assertive" : "polite"} style={[styles.banner, { backgroundColor: bg, borderColor: fg }]}>
       <Text style={[styles.bannerTxt, { color: fg }]}>{children}</Text>
     </View>
   );

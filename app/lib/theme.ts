@@ -13,6 +13,8 @@ export const colors = {
   line: "#E7E3DD",
   wash: "#F2EFEA",
   gold: "#E8B62C",
+  goldText: "#805800",
+  controlLine: "#857D70",
   goldSoft: "#FBEFC8",
   dark: "#1C1917",
   grayBtn: "#44403C",
@@ -95,3 +97,12 @@ export const shadow = {
 /** Corner radius for cards, buttons and inputs. */
 export const radius = 14;
 export const borderWidth = 1;
+
+/** Choose a readable foreground for the owner's configurable accent. */
+export function accentForeground(color: string): string {
+  const hex = /^#[0-9a-f]{6}$/i.test(color) ? color.slice(1) : colors.gold.slice(1);
+  const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i+2), 16) / 255)
+    .map((c) => c <= .04045 ? c / 12.92 : ((c+.055)/1.055)**2.4);
+  const lum = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2];
+  return (lum+.05)/.05 >= 1.05/(lum+.05) ? "#000000" : "#FFFFFF";
+}

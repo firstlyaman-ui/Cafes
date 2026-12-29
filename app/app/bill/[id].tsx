@@ -65,16 +65,26 @@ export default function TableBillScreen() {
     }
     let cancelled = false;
     let stop = false;
+    let inFlight = false;
+    let nextAt = 0;
+    let failures = 0;
     const tick = async () => {
-      if (stop || cancelled) return;
+      if (stop || cancelled || inFlight || Date.now() < nextAt) return;
+      inFlight = true;
       const r = await fetchTableBill(String(id), String(code));
+      inFlight = false;
       if (cancelled) return;
       setLoading(false);
       if (r.ok) {
+        failures = 0;
+        nextAt = 0;
         setErr(null);
         setBill(r.bill);
         if (r.bill.status === "closed") stop = true;
       } else {
+        failures += 1;
+        nextAt = Date.now() + Math.min(60000, 6000 * 2 ** failures);
+        if (r.status === 401) { stop = true; setBill(null); }
         setErr(r.status === 401 ? t(lang, "billNotFound") : r.error);
       }
     };
@@ -110,7 +120,7 @@ export default function TableBillScreen() {
   const shareUrl =
     Platform.OS === "web" && typeof window !== "undefined" ? `${window.location.origin}/bill/${bill.id}?code=${encodeURIComponent(String(code))}` : "";
   const upiLink =
-    !closed && bill.total > 0 && cafe.upiId && cur === "INR" && isPhone()
+    !closed && !err && apiOnline && !cafe.cashOnly && bill.total > 0 && cafe.upiId && cur === "INR" && isPhone()
       ? upiPayLink(cafe.upiId, cafe.name, bill.total, `${tableLabel(bill.table)} bill`)
       : "";
   const taxName = cafe.taxName || "Tax";
@@ -168,7 +178,7 @@ export default function TableBillScreen() {
         <Paper key={o.id}>
           <View style={styles.headRow}>
             <Text style={styles.who} numberOfLines={1}>
-              {o.guestName || t(lang, "guest")} · #{o.id}
+              Order · #{o.id}
             </Text>
             <Text style={guestStyles.muted}>{t(lang, STATUS_KEY[o.status] || "statusSent")}</Text>
           </View>
@@ -199,7 +209,7 @@ export default function TableBillScreen() {
         {!closed && upiLink ? <TextLink label={t(lang, "orderMore")} href={menuHref} /> : null}
         <TextLink label={t(lang, "shareBill")} onPress={() => void share()} />
       </View>
-      {err ? <Text style={[guestStyles.muted, { color: colors.danger }]}>{err}</Text> : null}
+      {err ? <Text accessibilityRole="alert" style={[guestStyles.muted, { color: colors.danger }]}>Last known bill; refresh before paying. {err}</Text> : null}
     </GuestScreen>
   );
 }

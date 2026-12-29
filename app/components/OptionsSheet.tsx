@@ -14,7 +14,7 @@ import {
   togglePicked,
   type PickedOptions,
 } from "@/lib/modifiers";
-import { colors, fonts } from "@/lib/theme";
+import { accentForeground, colors, fonts } from "@/lib/theme";
 import { itemDescription, itemName } from "@/lib/i18n";
 import type { MenuItem, ModifierSelection } from "@/lib/types";
 import { useStore } from "@/lib/store";
@@ -129,7 +129,7 @@ function Inner({
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={`${o.name}${o.price ? `, plus ${money(o.price, cur)}` : ""}`}
                   >
-                    <Text style={[styles.optT, on && { color: colors.white }]}>
+                    <Text style={[styles.optT, on && { color: accentForeground(accent) }]}>
                       {o.name}
                       {o.price ? ` +${money(o.price, cur)}` : ""}
                     </Text>
@@ -167,9 +167,9 @@ function Inner({
           accessibilityLabel={missing || (edit ? "Save changes" : "Add to order")}
           accessibilityState={{ disabled: !!missing }}
         >
-          <Text style={styles.addOrderTxt} numberOfLines={1}>{missing ? missing : edit ? "Save changes" : "Add to order"}</Text>
+          <Text style={[styles.addOrderTxt, {color: accentForeground(accent)}]} numberOfLines={1}>{missing ? missing : edit ? "Save changes" : "Add to order"}</Text>
           <View style={styles.priceInset}>
-            <Text style={styles.priceInsetTxt}>{money(total, cur)}</Text>
+            <Text style={[styles.priceInsetTxt, {color: accentForeground(accent)}]}>{money(total, cur)}</Text>
           </View>
         </Pressable>
       </View>

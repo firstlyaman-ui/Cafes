@@ -24,7 +24,9 @@ export function prepProgress(order: Pick<Order, "createdAt" | "estimatedWait">, 
 
 /** Parse what the cashier typed ("500", "₹ 1,000") into a number. */
 export function parseCash(raw: string): number {
-  const n = parseFloat(String(raw || "").replace(/[^0-9.]/g, ""));
+  const cleaned = String(raw || "").trim().replace(/^(?:₹|NPR|Rs|\$)\s*/i, "").replace(/,/g, "");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return 0;
+  const n = Number(cleaned);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
@@ -52,7 +54,7 @@ function startOfDay(now: number): number {
 }
 
 export type DaySummary = {
-  /** Orders where cash was taken (preparing / ready / paid) today */
+  /** Orders with a recorded payment timestamp today */
   orders: number;
   revenue: number;
   average: number;
@@ -65,7 +67,7 @@ export type DaySummary = {
 export function daySummary(orders: Order[], now = Date.now()): DaySummary {
   const from = startOfDay(now);
   const today = orders.filter((o) => Number(o.createdAt) >= from);
-  const taken = today.filter((o) => o.status === "preparing" || o.status === "ready" || o.status === "paid");
+  const taken = orders.filter((o) => o.status !== "cancelled" && Number(o.paidAt) >= from && Number(o.paidAt) <= now && Number(o.paidAt) > 0);
   const revenue = Math.round(taken.reduce((n, o) => n + (Number(o.total) || 0), 0) * 100) / 100;
   const counts = new Map<string, number>();
   for (const o of taken) for (const l of o.items) counts.set(l.name, (counts.get(l.name) || 0) + l.qty);

@@ -6,6 +6,7 @@ import { Btn, Loading, Screen } from "@/components/ui";
 import { gstHalfLabel, isGstSplit, money, offerLabel, optionBlurb, orderTaxRate, tableLabel, taxLabel } from "@/lib/format";
 import { hapticMedium } from "@/lib/haptics";
 import { diningLabel, shareReceipt } from "@/lib/share";
+import { paymentConfirmed, paymentSummary } from "@/lib/paymentState";
 import { useStore } from "@/lib/store";
 import { borderWidth, colors, radius } from "@/lib/theme";
 
@@ -38,7 +39,7 @@ export default function OrderInvoice() {
       const r = await fetchGuestOrder(String(id), code || undefined);
       if (cancelled) return;
       if (!r.ok && r.status === 401) setAuthErr("Confirm code required to view this receipt.");
-      else if (!r.ok && !order) setAuthErr(r.error);
+      else if (!r.ok) setAuthErr(r.error);
       else setAuthErr(null);
     })();
     return () => {
@@ -47,7 +48,7 @@ export default function OrderInvoice() {
   }, [ready, id, confirm, apiOnline, fetchGuestOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready) return <Loading />;
-  if (!order) {
+  if (!order || authErr) {
     return (
       <Screen maxWidth={560}>
         <Text style={styles.h}>Receipt not found</Text>
@@ -59,7 +60,8 @@ export default function OrderInvoice() {
 
   const half = Math.round((order.tax / 2) * 100) / 100;
   const rate = orderTaxRate(order, cafe.taxRate);
-  const paid = order.status !== "new" && order.status !== "cancelled";
+  const paid = paymentConfirmed(order);
+  const documentTitle = paid ? (cafe.gstin ? "Tax invoice" : "Receipt") : "Order summary";
 
   const printReceipt = () => {
     void hapticMedium();
@@ -76,19 +78,19 @@ export default function OrderInvoice() {
   return (
     <Screen maxWidth={560}>
       <View {...({ className: "no-print", dataSet: { noprint: "true" } } as any)} style={{ marginBottom: 16, gap: 10 }}>
-        <Text style={styles.k}>Receipt</Text>
-        <Text style={styles.h}>{cafe.gstin ? "Tax invoice" : "Receipt"}</Text>
+        <Text style={styles.k}>Order document</Text>
+        <Text style={styles.h}>{documentTitle}</Text>
         {Platform.OS === "web" ? <Btn label="Print" onPress={printReceipt} variant="gold" /> : null}
         <Btn label="Share on WhatsApp" onPress={() => void onShare()} variant="outline" />
         <Btn label="Back to order" href={`/order/${order.id}?confirm=${encodeURIComponent(order.confirmCode || "")}` as any} variant="outline" />
       </View>
 
-      <View style={styles.receipt} accessibilityLabel="Printable receipt">
+      <View style={styles.receipt} accessibilityLabel={`Printable ${documentTitle}` }>
         <Text style={styles.cafe}>{cafe.name}</Text>
         {cafe.tagline ? <Text style={styles.tag}>{cafe.tagline}</Text> : null}
         {cafe.address ? <Text style={styles.tag}>{cafe.address}</Text> : null}
         {cafe.gstin ? <Text style={styles.tag}>GSTIN {cafe.gstin}</Text> : null}
-        <Text style={[styles.tag, styles.bold]}>{cafe.gstin ? "TAX INVOICE" : "RECEIPT"}</Text>
+        <Text style={[styles.tag, styles.bold]}>{documentTitle.toUpperCase()}</Text>
         <View style={styles.rule} />
         {order.invoiceNo ? <Row k="Bill no." v={order.invoiceNo} bold /> : null}
         <Row k="Order" v={order.id} bold={!order.invoiceNo} />
@@ -134,21 +136,13 @@ export default function OrderInvoice() {
         <Row k="Total" v={money(order.total, cur)} bold />
         <View style={[styles.dueBox, { marginTop: 12 }]}>
           <Text style={styles.dueLbl}>
-            {paid
-              ? order.paymentMethod === "upi"
-                ? "PAID BY UPI"
-                : order.paymentMethod === "card"
-                  ? "PAID BY CARD"
-                  : "PAID IN CASH"
-              : order.status === "cancelled"
-                ? "CANCELLED"
-                : "AMOUNT DUE"}
+            {paymentSummary(order)}
           </Text>
           <Text style={styles.dueAmt}>{money(order.total, cur)}</Text>
         </View>
         {cafe.gstin && cur === "INR" ? <Text style={styles.foot}>Restaurant service · SAC 996331 · prices include no service charge</Text> : null}
         {cafe.fssai ? <Text style={styles.foot}>FSSAI licence {cafe.fssai}</Text> : null}
-        <Text style={styles.foot}>{paid ? "Thank you, see you again" : "Pay at the counter to start your order"}</Text>
+        <Text style={styles.foot}>{paid ? "Thank you, see you again" : order.status === "cancelled" ? "This order was cancelled." : order.tabId ? "Pay your table bill when staff confirms the final amount." : "Pay at the counter to start your order"}</Text>
       </View>
     </Screen>
   );

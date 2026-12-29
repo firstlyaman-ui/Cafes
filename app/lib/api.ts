@@ -134,6 +134,7 @@ async function req<T>(
   const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
 
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       cache: "no-store",
@@ -141,6 +142,7 @@ async function req<T>(
       headers,
       signal: ctrl?.signal ?? rest.signal,
     });
+    text = await res.text();
   } catch (e: any) {
     if (timer) clearTimeout(timer);
     const aborted = e?.name === "AbortError";
@@ -152,7 +154,6 @@ async function req<T>(
   }
   if (timer) clearTimeout(timer);
 
-  const text = await res.text();
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;

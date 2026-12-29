@@ -21,7 +21,7 @@ export function money(n: number, currency: string = "USD"): string {
   const code = String(currency || "USD").toUpperCase();
   try {
     if (code === "NPR") {
-      return Number.isInteger(v) ? `Rs ${v}` : `Rs ${v.toFixed(2)}`;
+      return Number.isInteger(v) ? `NPR ${v}` : `NPR ${v.toFixed(2)}`;
     }
     if (code === "INR") {
       return Number.isInteger(v) ? `₹${v}` : `₹${v.toFixed(2)}`;

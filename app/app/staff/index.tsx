@@ -4,7 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { confirmOnce } from "@/lib/confirm";
 import { LoginGate } from "@/components/LoginGate";
-import { ActionStrip, SwipePager } from "@/components/SwipePager";
+import { ActionStrip } from "@/components/SwipePager";
 import { ownerSetupPath } from "@/lib/appRole";
 import { Btn, Chip, Field, Loading, Screen } from "@/components/ui";
 import { changeDue, daySummary, parseCash, prepProgress, quickTenders } from "@/lib/kitchen";
@@ -92,8 +92,7 @@ function PrepBar({ order, now }: { order: Order; now: number }) {
 }
 
 /** Cash counter for a new ticket: type or tap what the guest handed over, see the change. */
-function CashCounter({ total, currency }: { total: number; currency: string }) {
-  const [given, setGiven] = useState("");
+function CashCounter({ total, currency, given, setGiven }: { total: number; currency: string; given: string; setGiven: (v: string) => void }) {
   const tendered = parseCash(given);
   const diff = changeDue(total, tendered);
   return (
@@ -122,7 +121,9 @@ function TableBillCard({
   now,
   onClose,
   onReopen,
+  cashOnly,
 }: {
+  cashOnly: boolean;
   bill: TableBill;
   currency: string;
   now: number;
@@ -130,6 +131,7 @@ function TableBillCard({
   onReopen: (id: string) => void;
 }) {
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [given, setGiven] = useState("");
   const closed = bill.status === "closed";
   const canUndo = closed && !!bill.canUndoUntil && bill.canUndoUntil > now;
   const live = bill.orders.filter((o) => o.status !== "cancelled");
@@ -163,12 +165,12 @@ function TableBillCard({
       {!closed && bill.notServed === 0 && live.length ? (
         <>
           <View style={styles.payRow} accessibilityRole="radiogroup" accessibilityLabel="How the table paid">
-            {(["cash", "upi", "card"] as PaymentMethod[]).map((m) => (
+            {((cashOnly ? ["cash"] : ["cash", "upi", "card"]) as PaymentMethod[]).map((m) => (
               <Pressable
                 key={m}
                 onPress={() => setMethod(m)}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: method === m }}
+                accessibilityState={{ checked: method === m }}
                 style={[styles.payChip, method === m && styles.payChipOn]}
               >
                 <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
@@ -177,14 +179,14 @@ function TableBillCard({
               </Pressable>
             ))}
           </View>
-          {method === "cash" ? <CashCounter total={bill.total} currency={currency} /> : null}
+          {method === "cash" ? <CashCounter total={bill.total} currency={currency} given={given} setGiven={setGiven} /> : null}
           <Btn
             label={`${label} · Close table`}
+            disabled={method === "cash" && !!given.trim() && parseCash(given) < bill.total}
             variant="gold"
             onPress={() =>
               confirmOnce(`Close ${tableLabel(bill.table)} bill`, `${money(bill.total, currency)} ${label.toLowerCase()}.`, () => {
                 void hapticMedium();
-                playCashTaken();
                 onClose(bill.id, method);
               })
             }
@@ -234,6 +236,7 @@ function Ticket({
   // Cash-first: only `new` still awaits cash; preparing/ready already approved.
   const due = order.status === "new" && !onTab;
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [given, setGiven] = useState("");
   const primaryRaw = nextStatusLabel(order.status, order.confirmCode);
   const primary = onTab && order.status === "new" ? "Start making" : due && primaryRaw ? primaryRaw.replace(/^Cash received/, method === "cash" ? "Cash received" : method === "upi" ? "UPI received" : "Card paid") : primaryRaw;
   return (
@@ -309,12 +312,12 @@ function Ticket({
       </View>
       {due && !waitingAccept ? (
         <View style={styles.payRow} accessibilityRole="radiogroup" accessibilityLabel="How the guest paid">
-          {(["cash", "upi", "card"] as PaymentMethod[]).map((m) => (
+          {((cafe.cashOnly ? ["cash"] : ["cash", "upi", "card"]) as PaymentMethod[]).map((m) => (
             <Pressable
               key={m}
               onPress={() => setMethod(m)}
               accessibilityRole="radio"
-              accessibilityState={{ selected: method === m }}
+              accessibilityState={{ checked: method === m }}
               style={[styles.payChip, method === m && styles.payChipOn]}
             >
               <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
@@ -324,14 +327,14 @@ function Ticket({
           ))}
         </View>
       ) : null}
-      {due && !waitingAccept && method === "cash" ? <CashCounter total={order.total} currency={currency} /> : null}
+      {due && !waitingAccept && method === "cash" ? <CashCounter total={order.total} currency={currency} given={given} setGiven={setGiven} /> : null}
       {nxt && !waitingAccept ? (
         <Btn
           label={primary || "Advance"}
+          disabled={due && method === "cash" && !!given.trim() && parseCash(given) < order.total}
           onPress={() => {
-            confirmOnce(primary || "Confirm", "Are you sure?", () => {
+            confirmOnce(primary || "Confirm", due && method === "cash" ? `Confirm staff received ${money(order.total, currency)} in cash.` : "Are you sure?", () => {
               void hapticMedium();
-              if (due) playCashTaken();
               onAdvance(order.id, nxt, due ? method : undefined);
             });
           }}
@@ -380,7 +383,7 @@ function Ticket({
                 ? "It comes off the table's bill."
                 : order.status === "new"
                 ? "The guest hasn't paid yet."
-                : "Cash was already taken. Give the guest their money back.";
+                : "Payment was recorded. Confirm any refund separately with the guest; cancelling here does not transfer money.";
             confirmOnce("Cancel order", msg, () => {
               void hapticMedium();
               onReject(order.id);
@@ -402,6 +405,7 @@ export default function Staff() {
     cafe,
     cafeSlug,
     apiOnline,
+    staffLastSync,
     setOrderStatus,
     undoOrderStatus,
     rejectOrder,
@@ -539,7 +543,7 @@ export default function Staff() {
       <View style={styles.top}>
         <View style={{ flexShrink: 1, minWidth: 140 }}>
           <Text style={styles.k}>
-            {cafe.name} · {apiOnline ? "LIVE" : "LOCAL"}
+            {cafe.name} · {apiOnline && now - staffLastSync <= 30000 ? "SYNCED" : "NOT SYNCED"}
           </Text>
           <Text style={styles.h}>STAFF BOARD</Text>
         </View>
@@ -558,86 +562,24 @@ export default function Staff() {
         </ActionStrip>
       </View>
 
+      <View accessibilityLiveRegion="polite" style={[styles.card, {gap: 6}]}>
+        <Text style={styles.section}>Shift overview</Text>
+        <Text style={styles.carouselMeta}>{staffLastSync ? `Orders last checked ${new Date(staffLastSync).toLocaleTimeString()}` : "Waiting for server confirmation"}</Text>
+        <View style={{flexDirection: "row", flexWrap: "wrap", gap: 16}}>
+          <View style={{flexGrow: 1}}><Text style={styles.carouselKicker}>Received today</Text><Text style={styles.carouselTitle}>{money(today.revenue, cur)}</Text></View>
+          <View style={{flexGrow: 1}}><Text style={styles.carouselKicker}>Amount due</Text><Text style={styles.carouselTitle}>{money(due, cur)}</Text></View>
+          <View style={{flexGrow: 1}}><Text style={styles.carouselKicker}>New / preparing / ready</Text><Text style={styles.carouselTitle}>{orders.filter(o=>o.status==="new").length} / {orders.filter(o=>o.status==="preparing").length} / {orders.filter(o=>o.status==="ready").length}</Text></View>
+        </View>
+        {!apiOnline || now - staffLastSync > 30000 ? <Text style={{color: colors.danger}}>Connection stale. Verify the latest order board before changing payment or ticket status.</Text> : null}
+      </View>
       <CallsBanner calls={calls} now={now} onDone={(id) => void closeCall(id)} />
 
       <View style={styles.card}>
-        <Text style={styles.section}>This café</Text>
-        <Text style={styles.swipeHint}>Swipe · Café · Today · Cash due · PIN hint</Text>
-        <SwipePager
-          accessibilityPrefix="Staff café"
-          minHeight={110}
-          slides={[
-            {
-              key: "cafe",
-              label: "Café",
-              content: (
-                <>
-                  <Text style={styles.carouselKicker}>Café</Text>
-                  <Text style={styles.carouselTitle}>{cafe.name}</Text>
-                  <Text style={styles.carouselMeta}>{slug} · {apiOnline ? "Live API" : "Offline"}</Text>
-                </>
-              ),
-            },
-            {
-              key: "today",
-              label: "Today",
-              content: (
-                <>
-                  <Text style={styles.carouselKicker}>Today</Text>
-                  <Text style={styles.carouselTitle}>{money(today.revenue, cur)}</Text>
-                  <Text style={styles.carouselMeta}>
-                    {today.orders} order{today.orders === 1 ? "" : "s"} · avg {money(today.average, cur)} · {today.open} open
-                    {today.cancelled ? ` · ${today.cancelled} cancelled` : ""}
-                  </Text>
-                  {today.topItem ? (
-                    <Text style={styles.carouselMeta}>
-                      Best seller: {today.topItem.name} ({today.topItem.qty})
-                    </Text>
-                  ) : null}
-                </>
-              ),
-            },
-            {
-              key: "cash",
-              label: "Cash due",
-              content: (
-                <>
-                  <Text style={styles.carouselKicker}>Cash due</Text>
-                  <Text style={styles.carouselTitle}>{money(due, cur)}</Text>
-                  <Text style={styles.carouselMeta}>
-                    {openNew.length} ticket{openNew.length === 1 ? "" : "s"} awaiting cash
-                    {tabs.some((b) => b.status === "open")
-                      ? ` · ${tabs.filter((b) => b.status === "open").length} open table bill${tabs.filter((b) => b.status === "open").length === 1 ? "" : "s"}`
-                      : ""}
-                  </Text>
-                </>
-              ),
-            },
-            {
-              key: "pin",
-              label: "PIN hint",
-              content: (
-                <>
-                  <Text style={styles.carouselKicker}>PIN find hint</Text>
-                  {pinHint ? (
-                    <>
-                      <Text style={styles.carouselTitle}>{pinHint.id}</Text>
-                      <Text style={styles.carouselMeta}>
-                        Ask guest for order # + PIN · table {String(pinHint.table).padStart(2, "0")}
-                        {pinHint.confirmCode ? ` · PIN ${pinHint.confirmCode}` : ""}
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.carouselTitle}>No open PINs</Text>
-                      <Text style={styles.carouselMeta}>New tickets show order # and PIN here</Text>
-                    </>
-                  )}
-                </>
-              ),
-            },
-          ]}
-        />
+        <Text style={styles.section}>Shift details</Text>
+        <Text style={styles.carouselMeta}>{today.orders} paid orders · average {money(today.average, cur)} · {today.open} open · {today.cancelled} cancelled</Text>
+        {today.topItem ? <Text style={styles.carouselMeta}>Best seller: {today.topItem.name} ({today.topItem.qty})</Text> : null}
+        <Text style={styles.carouselMeta}>{openNew.length} awaiting payment · {tabs.filter(b=>b.status==="open").length} open table bills</Text>
+        <Text style={styles.carouselMeta}>{pinHint ? `Match guest order ${pinHint.id} to its PIN on the ticket.` : "No new payment tickets."}</Text>
       </View>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", marginBottom: 16 }}>
@@ -659,6 +601,7 @@ export default function Staff() {
             {openBills.map((b) => (
               <View key={b.id} style={styles.col}>
                 <TableBillCard
+              cashOnly={cafe.cashOnly}
                   bill={b}
                   currency={cur}
                   now={now}
@@ -666,6 +609,7 @@ export default function Staff() {
                     setActionErr("");
                     void closeTab(id, m).then((r) => {
                       if (!r.ok) setActionErr(`${tableLabel(b.table)}: ${r.error}`);
+                      else playCashTaken();
                     });
                   }}
                   onReopen={(id) => {
@@ -708,12 +652,13 @@ export default function Staff() {
                       setActionErr("");
                       void setOrderStatus(id, s, pm).then((r) => {
                         if (!r.ok) setActionErr(`${id}: ${r.error}`);
+                        else if (pm) playCashTaken();
                       });
                     }}
                     onReject={(id) => {
                       setActionErr("");
                       const o = orders.find((x) => x.id === id);
-                      void rejectOrder(id, o && !o.acceptedAt ? "The cafe couldn't take this order" : undefined);
+                      void rejectOrder(id, o && !o.acceptedAt ? "The cafe couldn't take this order" : undefined).then(r=>{if(!r.ok) setActionErr(`${id}: ${r.error}`);});
                     }}
                     onAccept={(id) => {
                       setActionErr("");
@@ -752,7 +697,7 @@ const styles = StyleSheet.create({
   callDoneTxt: { color: colors.white, fontWeight: "800" },
   acceptHint: { fontSize: 14, fontWeight: "700", color: colors.ink },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "nowrap" },
-  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.gold, textTransform: "uppercase" },
+  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.goldText, textTransform: "uppercase" },
   h: { fontSize: 28, fontWeight: "800", letterSpacing: 0.6, color: colors.ink, marginTop: 6 },
   sub: { color: colors.muted, marginTop: 6, fontWeight: "600" },
   board: { flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "flex-start" },
@@ -778,7 +723,7 @@ const styles = StyleSheet.create({
   ticketTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   tid: { fontWeight: "800", letterSpacing: 1, color: colors.ink },
   st: { backgroundColor: colors.ink, paddingHorizontal: 8, paddingVertical: 3 },
-  stTxt: { color: colors.gold, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  stTxt: { color: colors.goldText, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   table: { fontWeight: "800", color: colors.ink, fontSize: 13 },
   code: { fontSize: 16, fontWeight: "800", letterSpacing: 2, color: colors.gold },
   pinBox: {
@@ -789,9 +734,9 @@ const styles = StyleSheet.create({
     gap: 4,
     marginVertical: 4,
   },
-  pinLbl: { color: colors.gold, fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
+  pinLbl: { color: colors.goldText, fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
   pinId: { color: colors.white, fontSize: 14, fontWeight: "800", letterSpacing: 0.4 },
-  pinCode: { color: colors.gold, fontSize: 28, fontWeight: "800", letterSpacing: 6, marginTop: 2 },
+  pinCode: { color: colors.goldText, fontSize: 28, fontWeight: "800", letterSpacing: 6, marginTop: 2 },
   ago: { color: colors.muted, fontSize: 12 },
   line: { fontSize: 13, color: colors.ink },
   notes: { fontSize: 12, color: colors.muted, fontStyle: "italic" },
@@ -832,7 +777,7 @@ const styles = StyleSheet.create({
   },
   section: { fontSize: 13, fontWeight: "800", letterSpacing: 1.2, color: colors.ink, textTransform: "uppercase" },
   swipeHint: { fontSize: 11, fontWeight: "700", letterSpacing: 0.6, color: colors.muted },
-  carouselKicker: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.gold, textTransform: "uppercase", marginBottom: 6 },
+  carouselKicker: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.goldText, textTransform: "uppercase", marginBottom: 6 },
   carouselTitle: { fontSize: 20, fontWeight: "800", color: colors.ink, letterSpacing: 0.2 },
   carouselMeta: { fontSize: 12, color: colors.muted, marginTop: 4, fontWeight: "600" },
 });

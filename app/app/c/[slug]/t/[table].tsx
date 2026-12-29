@@ -16,7 +16,7 @@ import { categoryName, matchesSearch, t, vegKind } from "@/lib/i18n";
 import { billHref, orderHref, useLatestTableOrder } from "@/lib/guestOrders";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
-import { colors } from "@/lib/theme";
+import { accentForeground, colors } from "@/lib/theme";
 import type { DietaryFilter, MenuItem } from "@/lib/types";
 import { itemHasOptions } from "@/lib/modifiers";
 
@@ -30,7 +30,8 @@ function dietOk(item: MenuItem, filter: DietaryFilter) {
 export default function CafeTableMenu() {
   const params = useLocalSearchParams<{ slug?: string; table?: string }>();
   const slug = String(params.slug || "velvet-bean");
-  const table = padTable(String(params.table || "01"));
+  const rawTable = String(params.table || "01");
+  const table = padTable(rawTable);
   const store = useStore();
   const { cafe, cafeSlug, categories, items, cart, ready, apiOnline, addToCart, setQty, loadCafe, refreshCafeIfChanged, lang } = store;
   const lastOrder = useLatestTableOrder(slug, table);
@@ -114,19 +115,19 @@ export default function CafeTableMenu() {
   if (!ready || loadingCafe || cafeSlug !== slug) return <Loading />;
 
   const n = Number(table);
-  if (!n || n < 1 || n > cafe.tableCount) {
+  if (!/^\d{1,3}$/.test(rawTable) || !Number.isInteger(n) || n < 1 || n > cafe.tableCount) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text style={{ fontWeight: "800", fontSize: 18, textAlign: "center" }}>Table not on the floor</Text>
           <Text style={{ color: colors.muted, marginTop: 8, textAlign: "center" }}>
-            This cafe has {cafe.tableCount} tables. Try table 4.
+            This café has {cafe.tableCount} tables. Please scan the QR at your own table again or ask staff.
           </Text>
           <Pressable
-            onPress={() => router.replace(`/c/${slug}/t/04` as any)}
+            onPress={() => router.replace(`/c/${slug}` as any)}
             style={{ marginTop: 20, minHeight: 44, justifyContent: "center" }}
           >
-            <Text style={{ fontWeight: "800", letterSpacing: 1, textDecorationLine: "underline" }}>OPEN TABLE 4</Text>
+            <Text style={{ fontWeight: "800", letterSpacing: 1, textDecorationLine: "underline" }}>BACK TO CAFÉ</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -162,7 +163,7 @@ export default function CafeTableMenu() {
             <Image source={{ uri: cafe.logoUrl }} style={styles.logoImg} accessibilityLabel={`${cafe.name} logo`} />
           ) : (
             <View style={[styles.logo, { backgroundColor: accent }]}>
-              <Text style={styles.logoTxt}>{letter}</Text>
+              <Text style={[styles.logoTxt, {color: accentForeground(accent)}]}>{letter}</Text>
             </View>
           )}
           <View style={styles.who}>
@@ -186,7 +187,7 @@ export default function CafeTableMenu() {
             <ShoppingBag size={20} color={colors.ink} strokeWidth={2} />
             {totals.count > 0 ? (
               <View style={[styles.badge, { backgroundColor: accent }]}>
-                <Text style={styles.badgeTxt}>{totals.count}</Text>
+                <Text style={[styles.badgeTxt, {color: accentForeground(accent)}]}>{totals.count}</Text>
               </View>
             ) : null}
           </Pressable>
@@ -316,7 +317,7 @@ export default function CafeTableMenu() {
         {totals.count > 0 ? (
           <View style={styles.orderBar}>
             <Pressable onPress={() => setBag(true)} style={styles.orderInfo} accessibilityRole="button" accessibilityLabel={t(lang, "viewOrder")}>
-              <Text style={styles.orderCount}>
+              <Text style={[styles.orderCount, {color: accentForeground(accent)}]}>
                 {totals.count} {t(lang, "items")} · {money(totals.total, cur)}
               </Text>
               <Text style={styles.orderSub} numberOfLines={1}>
@@ -334,8 +335,8 @@ export default function CafeTableMenu() {
               accessibilityRole="button"
               accessibilityLabel={canCheckout ? t(lang, "placeOrder") : t(lang, "orderingClosed")}
             >
-              <Text style={styles.orderBtnTxt}>{canCheckout ? t(lang, "placeOrder") : t(lang, "orderingClosed")}</Text>
-              {canCheckout ? <ChevronRight size={18} color={colors.white} strokeWidth={2.5} /> : null}
+              <Text style={[styles.orderBtnTxt, {color: accentForeground(accent)}]}>{canCheckout ? (lang === "hi" ? "ऑर्डर देखें" : "Review order") : t(lang, "orderingClosed")}</Text>
+              {canCheckout ? <ChevronRight size={18} color={accentForeground(accent)} strokeWidth={2.5} /> : null}
             </Pressable>
           </View>
         ) : null}
@@ -384,7 +385,7 @@ const styles = StyleSheet.create({
   who: { flex: 1, minWidth: 0 },
   cafe: { fontFamily: MENU.serif, fontSize: 17, fontWeight: "700", color: colors.ink },
   tableTxt: { fontSize: 12.5, fontWeight: "600", color: MENU.soft, marginTop: 1 },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: MENU.paper, alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: MENU.paper, alignItems: "center", justifyContent: "center" },
   badge: { position: "absolute", top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
   badgeTxt: { fontSize: 10.5, fontWeight: "800", color: colors.white },
   searchWrap: { paddingHorizontal: 12, paddingBottom: 8 },

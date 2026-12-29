@@ -27,9 +27,10 @@ function register(app, store, d) {
       if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
       const kind = String(req.body?.kind || "");
       if (!CALL_KINDS.includes(kind)) return sendError(res, 400, "VALIDATION_ERROR", "kind must be waiter or bill");
-      const n = Number(String(req.body?.table || "").replace(/\D/g, ""));
+      const raw = String(req.body?.table ?? "");
+      const n = Number(raw);
       const tables = Math.max(1, Number(cafe.table_count) || 8);
-      if (!Number.isInteger(n) || n < 1 || n > Math.max(tables, 99)) {
+      if (!/^\d{1,3}$/.test(raw) || !Number.isInteger(n) || n < 1 || n > tables) {
         return sendError(res, 400, "VALIDATION_ERROR", "Choose your table number");
       }
       const tableNo = String(n).padStart(2, "0");

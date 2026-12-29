@@ -22,7 +22,6 @@ export default function Root({ children }: { children: ReactNode }) {
           property="og:description"
           content="Table QR menus and cash ordering for independent cafés."
         />
-        <title>Cafes — QR menus for small cafes</title>
                 <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

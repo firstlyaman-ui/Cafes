@@ -9,7 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ArrowLeft } from "@/components/Icon";
 import { MENU } from "@/components/RealMenu";
-import { colors } from "@/lib/theme";
+import { accentForeground, colors } from "@/lib/theme";
 
 export function GuestScreen({
   title,
@@ -93,8 +93,8 @@ export function MainBtn({
       accessibilityLabel={sub ? `${label}. ${sub}` : label}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
     >
-      {busy ? <ActivityIndicator color={colors.white} /> : <Text style={styles.mainTxt}>{label}</Text>}
-      {sub && !busy ? <Text style={styles.mainSub}>{sub}</Text> : null}
+      {busy ? <ActivityIndicator color={accentForeground(accent)} /> : <Text style={[styles.mainTxt, {color: accentForeground(accent)}]}>{label}</Text>}
+      {sub && !busy ? <Text style={[styles.mainSub, {color: accentForeground(accent)}]}>{sub}</Text> : null}
     </Pressable>
   );
 }

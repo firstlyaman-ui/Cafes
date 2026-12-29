@@ -41,6 +41,7 @@ export default function OrderStatusScreen() {
   const { id, confirm } = useLocalSearchParams<{ id: string; confirm?: string }>();
   const { orders, cafe, ready, fetchGuestOrder, apiOnline, cancelGuestOrder, items, addToCart, clearCart, lang } = useStore();
   const cur = cafe.currency || "USD";
+  const [denied, setDenied] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -68,21 +69,31 @@ export default function OrderStatusScreen() {
     let cancelled = false;
     let stop = false;
     let slow = false;
+    let inFlight = false;
+    let nextAt = 0;
+    let failures = 0;
     let n = 0;
     const tick = async (showLoading: boolean) => {
-      if (stop || cancelled) return;
+      if (stop || cancelled || inFlight || Date.now() < nextAt) return;
+      inFlight = true;
       const code =
         (typeof confirm === "string" && confirm) ||
         orders.find((o) => o.id === id)?.confirmCode ||
         "";
       if (showLoading) setLoadingRemote(true);
       const r = await fetchGuestOrder(String(id), code || undefined);
+      inFlight = false;
       if (cancelled) return;
       if (showLoading) setLoadingRemote(false);
       if (!r.ok) {
-        if (r.status === 401) setAuthErr(t(lang, "orderNotFound"));
-        else if (!orders.find((o) => o.id === id)) setAuthErr(r.error);
+        failures += 1;
+        nextAt = Date.now() + Math.min(60000, 5000 * 2 ** failures);
+        if (r.status === 401) { stop = true; setDenied(true); setAuthErr(t(lang, "orderNotFound")); }
+        else setAuthErr(r.error);
       } else {
+        setDenied(false);
+        failures = 0;
+        nextAt = 0;
         setAuthErr(null);
         const st = r.order.status;
         // A pay-at-the-end order can still turn "paid" later, so keep checking it, more slowly.
@@ -107,7 +118,7 @@ export default function OrderStatusScreen() {
   if (!ready || (loadingRemote && !order)) return <Loading />;
 
   const menuBase = `/c/${cafe.slug || "velvet-bean"}/t/`;
-  if (!order) {
+  if (!order || denied) {
     return (
       <GuestScreen title={t(lang, "yourOrder")}>
         <Paper>
@@ -129,7 +140,7 @@ export default function OrderStatusScreen() {
   const billHref = order.tabId && order.tabCode ? `/bill/${order.tabId}?code=${encodeURIComponent(order.tabCode)}` : "";
   // UPI intent link: only on phones and only while payment is still due.
   const upiLink =
-    !onTab && order.status === "new" && cafe.upiId && cur === "INR" && (Platform.OS !== "web" || isPhoneBrowser())
+    !onTab && !authErr && apiOnline && !cafe.cashOnly && order.status === "new" && cafe.upiId && cur === "INR" && (Platform.OS !== "web" || isPhoneBrowser())
       ? upiPayLink(cafe.upiId, cafe.name, order.total, order.id)
       : "";
 
