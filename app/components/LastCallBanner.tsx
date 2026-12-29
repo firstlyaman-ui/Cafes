@@ -11,30 +11,8 @@ function formatRemain(ms: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-/**
- * A last call only closes ordering until the next day: once it ended more than
- * this long ago, the cafe takes orders again. Without this, a last call left on
- * overnight kept the menu closed for good. The server uses the same rule.
- */
-export const LAST_CALL_HOLD_MS = 10 * 60 * 60 * 1000;
-
-export function lastCallActive(cafe: {
-  lastCallEnabled?: boolean;
-  lastCallEndsAt?: number | null;
-}) {
-  return !!(cafe.lastCallEnabled && cafe.lastCallEndsAt && Number(cafe.lastCallEndsAt) > 0);
-}
-
-export function lastCallExpired(cafe: {
-  lastCallEnabled?: boolean;
-  lastCallEndsAt?: number | null;
-}) {
-  if (!cafe.lastCallEnabled) return false;
-  const ends = cafe.lastCallEndsAt == null ? null : Number(cafe.lastCallEndsAt);
-  if (!ends) return false;
-  const now = Date.now();
-  return ends <= now && now - ends < LAST_CALL_HOLD_MS;
-}
+import { LAST_CALL_HOLD_MS } from "@/lib/orderingPolicy";
+export { LAST_CALL_HOLD_MS, lastCallActive, lastCallExpired } from "@/lib/orderingPolicy";
 
 /** Warning + countdown while last call is active. */
 export function LastCallBanner({

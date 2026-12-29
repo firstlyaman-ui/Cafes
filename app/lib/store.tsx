@@ -10,6 +10,7 @@ import React, {
 } from "react";
 
 import * as api from "./api";
+import { lastCallExpired } from "./orderingPolicy";
 import { cartTotals, genConfirmCode, lineUnitPrice, nid, orderCode, orderPrefixFromSlug } from "./format";
 import { demoCafe, demoCategories, demoItems, demoOrders } from "./seed";
 import type {
@@ -1036,15 +1037,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       expectedTotal?: number;
     }) => {
       const s = stateRef.current;
-      if (!s.cart.length) return null;
-      if (s.cafe.orderingEnabled === false) return null;
-      if (
-        s.cafe.lastCallEnabled &&
-        s.cafe.lastCallEndsAt &&
-        Number(s.cafe.lastCallEndsAt) <= Date.now()
-      ) {
-        return null;
-      }
+      if (!s.cart.length) throw new api.ApiError("Your bag is empty.", { status: 400, code: "BAG_EMPTY" });
+      if (s.cafe.orderingEnabled === false) throw new api.ApiError("Ordering is paused. Ask café staff.", { status: 403, code: "ORDERING_PAUSED" });
+      if (lastCallExpired(s.cafe)) throw new api.ApiError(s.cafe.lastCallMessage || "Last call ended. Ordering is closed for now.", { status: 403, code: "LAST_CALL_ENDED" });
       // Never place a different order than the guest reviewed.
       const sellable = s.cart.filter((line) => {
         const item = s.items.find((i) => i.id === line.itemId);
