@@ -4,7 +4,7 @@ import { useCallback, useEffect } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { MotionView, softFade, softFadeUp } from "@/components/motion";
-import { Banner, BrandMark, Btn, Kicker, Loading, Screen } from "@/components/ui";
+import { Banner, BrandMark, Btn, Kicker, Screen } from "@/components/ui";
 import {
   isCustomerApp,
   isOwnerApp,
@@ -42,7 +42,7 @@ export default function Landing() {
 }
 function LandingContent() {
   const { width } = useWindowDimensions();
-  const { ready, cafeList, apiOnline, refreshCafeList } = useStore();
+  const { ready, apiOnline, refreshCafeList } = useStore();
 
   useEffect(() => {
     trackPageview("/", "Cafes landing");
@@ -59,13 +59,9 @@ function LandingContent() {
   if (isStaffApp()) return <Redirect href={"/staff" as any} />;
   if (isOwnerApp()) return <Redirect href={"/owner" as any} />;
 
-  if (!ready) return <Loading />;
   if (!isCustomerApp()) return null;
 
-  const demo = cafeList.find((c) => c.slug === "velvet-bean");
-  const demoSlug = demo?.slug || "velvet-bean";
-  const demoHref = (`/c/${demoSlug}/t/04`) as any;
-  const demoLabel = apiOnline ? "Explore demo menu" : "View café menu";
+  const demoHref = "/demo";
 
   return (
     <Screen maxWidth={980}>
@@ -74,10 +70,10 @@ function LandingContent() {
         <Kicker color={colors.goldText}>For independent cafés</Kicker>
       </MotionView>
 
-      {!apiOnline ? (
+      {ready && !apiOnline ? (
         <View style={{ marginBottom: 12 }}>
           <Banner kind="err">
-            Connection unavailable. Ordering is paused until the café can be reached.
+            Live café connection unavailable. The fictional demo below is still available.
           </Banner>
         </View>
       ) : null}
@@ -91,7 +87,7 @@ function LandingContent() {
 
       <MotionView entering={softFade(160)} style={styles.ctaRow}>
         <View style={{ flex: 1, minWidth: 200 }}>
-          <Btn label={demoLabel} href={demoHref} variant="gold" pressScale />
+          <Btn label="Try fictional demo" href={demoHref} variant="gold" pressScale />
         </View>
 
       </MotionView>

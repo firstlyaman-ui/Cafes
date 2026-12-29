@@ -1,3 +1,4 @@
+import { retryRead } from "./readRetry";
 import { CUSTOMER_URL } from "./appRole";
 const DEV_DEFAULT = "http://localhost:8787";
 const PROD_DEFAULT = "https://cafeqr-api.vercel.app";
@@ -184,20 +185,20 @@ export async function healthCheck(): Promise<boolean> {
 }
 
 export async function getHealth(): Promise<HealthStatus> {
-  return req<HealthStatus>("/health", { timeoutMs: 4000 });
+  return req<HealthStatus>("/health", { timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 
 export function listCafes() {
-  return req<ApiCafeListItem[]>("/cafes");
+  return retryRead(() => req<ApiCafeListItem[]>("/cafes"));
 }
 
 export function getCafe(slug: string) {
-  return req<{
+  return retryRead(() => req<{
     cafe: ApiCafe;
     categories: { id: string; name: string; sort: number }[];
     items: ApiItem[];
     bestsellers?: string[];
-  }>(`/cafes/${encodeURIComponent(slug)}`);
+  }>(`/cafes/${encodeURIComponent(slug)}`));
 }
 
 /** Cheap check: the server answers { unchanged: true } when the menu is the same as `since`. */

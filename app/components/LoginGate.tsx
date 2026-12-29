@@ -56,7 +56,7 @@ export function LoginGate({
         <BrandMark />
         <Kicker color={colors.gold}>{role === "owner" ? "Owner app" : "Staff app"}</Kicker>
         <Text style={styles.title}>{title}</Text>
-        <Text style={styles.hint}>Demo: cafe1 / cafe2 / cafe3 · pass · 1234</Text>
+        <Text style={styles.hint}>Sign in with the credentials assigned by your café administrator. The public demo does not access staff or owner accounts.</Text>
 
         <Text style={styles.lbl}>Cafe User ID</Text>
         <TextInput
@@ -64,7 +64,7 @@ export function LoginGate({
           onChangeText={setUserId}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="e.g. cafe1"
+          placeholder="Your café user ID"
           placeholderTextColor={colors.faint}
           style={styles.input}
           accessibilityLabel="Cafe User ID"

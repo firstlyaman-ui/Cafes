@@ -79,11 +79,14 @@ function createAdapter(bs3) {
     };
   }
 
-  // sql.js adapter
+  // sql.js export closes/reopens its database and ends an active transaction.
+  // Persist only after the outer transaction successfully commits.
+  let inTransaction = false;
+  const persistOutsideTransaction = () => { if (!inTransaction) persistSqlJs(); };
   return {
     exec(sql) {
       sqlJsDb.run(sql);
-      persistSqlJs();
+      persistOutsideTransaction();
     },
     prepare(sql) {
       return {
@@ -95,7 +98,7 @@ function createAdapter(bs3) {
             const r = sqlJsDb.exec("SELECT last_insert_rowid() as id");
             if (r[0] && r[0].values[0]) lastInsertRowid = Number(r[0].values[0][0]);
           } catch (_) {}
-          persistSqlJs();
+          persistOutsideTransaction();
           return { changes, lastInsertRowid };
         },
         get(...params) {
@@ -120,16 +123,21 @@ function createAdapter(bs3) {
       };
     },
     transaction(fn) {
+      if (inTransaction) throw new Error("Nested SQL.js transactions are not supported");
       sqlJsDb.run("BEGIN");
+      inTransaction = true;
+      let result;
       try {
-        const result = fn();
+        result = fn();
         sqlJsDb.run("COMMIT");
-        persistSqlJs();
-        return result;
       } catch (e) {
-        sqlJsDb.run("ROLLBACK");
+        try { sqlJsDb.run("ROLLBACK"); } catch (_) { /* retain the original error */ }
         throw e;
+      } finally {
+        inTransaction = false;
       }
+      persistSqlJs();
+      return result;
     },
   };
 }

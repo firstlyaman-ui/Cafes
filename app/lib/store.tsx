@@ -382,6 +382,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const lastOrdersSync = useRef(0);
   const pollScope = useRef({ orders: "", calls: "", tabs: "" });
   const loadSequence = useRef(0);
+  const menuLoad = useRef<{ slug: string; promise: Promise<void> } | null>(null);
   const [ownerPin, setOwnerPin] = useState(OWNER_PIN);
   const [staffPin, setStaffPin] = useState(STAFF_PIN);
   /** The owner signed in with the starting password; the owner screen asks them to change it. */
@@ -420,29 +421,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadCafe = useCallback(
-    async (slug: string) => {
+    (slug: string): Promise<void> => {
+      if (menuLoad.current?.slug === slug) return menuLoad.current.promise;
       const seq = ++loadSequence.current;
-      const online = await api.healthCheck();
-      if (seq !== loadSequence.current) return;
-      setApiOnline(online);
-      if (online) {
-        try {
-          const data = await api.getCafe(slug);
-          if (seq !== loadSequence.current) return;
-          applyCafePayload(
-            slug,
-            { ...mapApiCafe(data.cafe), bestsellers: data.bestsellers || [] },
-            data.categories,
-            data.items.map(mapApiItem),
-            false,
-          );
-          cafeFromApiRef.current = true;
-          return;
-        } catch (e) {
-          console.warn("[cafes] loadCafe API failed", e);
-        }
+      const promise = (async () => {
+      // The actual menu response is the readiness signal; a slow diagnostic probe
+      // must not stop an otherwise healthy café from serving its menu.
+      try {
+        const data = await api.getCafe(slug);
+        if (seq !== loadSequence.current) return;
+        applyCafePayload(
+          slug,
+          { ...mapApiCafe(data.cafe), bestsellers: data.bestsellers || [] },
+          data.categories,
+          data.items.map(mapApiItem),
+          false,
+        );
+        cafeFromApiRef.current = true;
+        apiOnlineRef.current = true;
+        setApiOnline(true);
+        return;
+      } catch (e) {
+        console.warn("[cafes] loadCafe API failed", e);
       }
       if (seq !== loadSequence.current) return;
+      apiOnlineRef.current = false;
       setApiOnline(false);
       if (cafeFromApiRef.current && stateRef.current.cafeSlug === slug) {
         setState((s) => ({ ...s, cafe: { ...s.cafe, orderingEnabled: false } }));
@@ -485,6 +488,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           false,
         );
       }
+      })().finally(() => {
+        if (seq === loadSequence.current) menuLoad.current = null;
+      });
+      menuLoad.current = { slug, promise };
+      return promise;
     },
     [applyCafePayload],
   );
@@ -492,18 +500,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshCafeIfChanged = useCallback(
     async (slug: string) => {
       const cur = stateRef.current.cafe;
-      const since = cur?.slug === slug && cafeFromApiRef.current ? cur.updatedAt || 0 : 0;
+      if (menuLoad.current) return;
+      const seq = loadSequence.current;
+      const since = cur?.slug === slug && cafeFromApiRef.current && apiOnlineRef.current ? cur.updatedAt || 0 : 0;
       if (!since) {
         await loadCafe(slug);
         return;
       }
       try {
         const data = await api.getCafeIfChanged(slug, since);
+        if (seq !== loadSequence.current || stateRef.current.cafeSlug !== slug) return;
         if ("unchanged" in data && data.unchanged) return;
         const full = data as Exclude<typeof data, { unchanged: true }>;
         applyCafePayload(slug, { ...mapApiCafe(full.cafe), bestsellers: full.bestsellers || [] }, full.categories, full.items.map(mapApiItem), false);
       } catch (e) {
         console.warn("[cafes] menu check failed", e);
+        if (seq === loadSequence.current && stateRef.current.cafeSlug === slug) {
+          apiOnlineRef.current = false;
+          setApiOnline(false);
+          setState((s) => ({ ...s, cafe: { ...s.cafe, orderingEnabled: false } }));
+        }
       }
     },
     [loadCafe, applyCafePayload],
@@ -533,23 +549,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshCafeList = useCallback(async () => {
-    const online = await api.healthCheck();
-    setApiOnline(online);
-    if (!online) {
-      const fallback = [
-        { slug: "velvet-bean", name: demoCafe.name, tagline: demoCafe.tagline, currency: "USD" },
-      ];
-      setCafeList(scopeListToSession(fallback));
-      return;
-    }
     try {
       const list = await api.listCafes();
       setCafeList(scopeListToSession(list));
     } catch {
-      const fallback = [
-        { slug: "velvet-bean", name: demoCafe.name, tagline: demoCafe.tagline, currency: "USD" },
-      ];
-      setCafeList(scopeListToSession(fallback));
+      // Retain already loaded entries. Do not fabricate a café or change
+      // the selected menu's connection status based on a list request.
+      setCafeList((list) => scopeListToSession(list));
     }
   }, [scopeListToSession]);
 
@@ -610,7 +616,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore
       }
-      await refreshCafeList();
+      void refreshCafeList();
       await loadCafe(savedSlug);
       setReady(true);
     })();
@@ -1037,6 +1043,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       expectedTotal?: number;
     }) => {
       const s = stateRef.current;
+      if (!OFFLINE_DEMO && (!cafeFromApiRef.current || !apiOnlineRef.current)) {
+        throw new api.ApiError("Connection unavailable. Reconnect and review your bag before ordering.", { status: 0, code: "NETWORK" });
+      }
       if (!s.cart.length) throw new api.ApiError("Your bag is empty.", { status: 400, code: "BAG_EMPTY" });
       if (s.cafe.orderingEnabled === false) throw new api.ApiError("Ordering is paused. Ask café staff.", { status: 403, code: "ORDERING_PAUSED" });
       if (lastCallExpired(s.cafe)) throw new api.ApiError(s.cafe.lastCallMessage || "Last call ended. Ordering is closed for now.", { status: 403, code: "LAST_CALL_ENDED" });
@@ -1448,8 +1457,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const loginWithCredentials = useCallback(
     async (input: { role: "owner" | "staff"; userId: string; password: string; pin: string }) => {
       try {
-        if (!apiOnlineRef.current) {
-          if (!OFFLINE_DEMO) return { ok: false as const, error: "Connection unavailable. Sign-in requires the server." };
+        if (!apiOnlineRef.current && OFFLINE_DEMO) {
           // Offline demo: cafe1/2/3 + pass + 1234 map to seeded slugs
           const map: Record<string, string> = {
             cafe1: "velvet-bean",

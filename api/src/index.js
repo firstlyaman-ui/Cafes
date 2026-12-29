@@ -415,6 +415,11 @@ async function checkRole(store, req, cafe, role) {
     }
     return { ok: false, status: 401, code: "SESSION_EXPIRED", message: "Please sign in again" };
   }
+  // Staged retirement of legacy PIN-only clients. Leave compatibility on until
+  // installed clients are verified migrated; current web clients use bearer tokens.
+  if (process.env.ALLOW_LEGACY_PIN_AUTH === "false") {
+    return { ok: false, status: 401, code: "SESSION_REQUIRED", message: "Sign in with your café user ID, password and PIN." };
+  }
   const pin = String(req.header(role === "owner" ? "X-Owner-Pin" : "X-Staff-Pin") || "");
   if (!pin) {
     return {
@@ -543,6 +548,7 @@ function securityHeaders(_req, res, next) {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=(), usb=()");
   next();
 }
 
@@ -972,6 +978,9 @@ async function createApp() {
 
   /** PIN sign-in for one role. A good PIN returns a sign-in token for this shift. */
   async function verifyRolePin(req, res, role) {
+    if (process.env.ALLOW_LEGACY_PIN_AUTH === "false") {
+      return sendError(res, 401, "SESSION_REQUIRED", "Sign in with your café user ID, password and PIN.");
+    }
     const cafe = await store.getCafeBySlug(req.params.slug);
     if (!cafe) return sendError(res, 404, "CAFE_NOT_FOUND", "Cafe not found");
     const parsed = pinBodySchema.safeParse(req.body || {});

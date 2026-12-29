@@ -177,3 +177,28 @@ describe("changing the owner PIN", () => {
     assert.equal(fresh.status, 200);
   });
 });
+
+describe("staged legacy PIN authentication retirement", () => {
+  it("requires full credentials in strict mode and retains valid scoped tokens", async () => {
+    const old = process.env.ALLOW_LEGACY_PIN_AUTH;
+    try {
+      process.env.ALLOW_LEGACY_PIN_AUTH = "false";
+      const denied = await srv.call("POST", `/cafes/${SLUG}/verify-staff`, {body:{pin:"1234"},headers:IP(221)});
+      assert.equal(denied.status,401);
+      assert.equal(denied.data.error.code,"SESSION_REQUIRED");
+      const legacy = await srv.call("GET", `/cafes/${SLUG}/orders`, {headers:{"X-Staff-Pin":"1234",...IP(221)}});
+      assert.equal(legacy.status,401);
+      assert.equal(legacy.data.error.code,"SESSION_REQUIRED");
+      const login = await srv.call("POST","/auth/login",{body:{role:"staff",userId:"cafe1",password:"pass",pin:"1234"},headers:IP(222)});
+      assert.equal(login.status,200);
+      assert.ok(login.data.token);
+      const opened=await srv.call("GET",`/cafes/${SLUG}/orders`,{headers:bearer(login.data.token,222)});
+      assert.equal(opened.status,200);
+      const cross=await srv.call("GET","/cafes/spice-lane/orders",{headers:bearer(login.data.token,222)});
+      assert.equal(cross.status,401);
+    } finally {
+      if (old === undefined) delete process.env.ALLOW_LEGACY_PIN_AUTH;
+      else process.env.ALLOW_LEGACY_PIN_AUTH = old;
+    }
+  });
+});

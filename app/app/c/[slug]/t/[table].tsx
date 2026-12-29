@@ -73,13 +73,13 @@ export default function CafeTableMenu() {
   // Check for menu changes once a minute while the page is on screen.
   // The check is a tiny request; the full menu downloads only when it changed.
   useEffect(() => {
-    if (!apiOnline) return;
+    if (!ready || loadingCafe) return;
     const id = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void refreshCafeIfChanged(slug);
-    }, 60_000);
+    }, apiOnline ? 60_000 : 15_000);
     return () => clearInterval(id);
-  }, [slug, apiOnline, refreshCafeIfChanged]);
+  }, [slug, apiOnline, ready, loadingCafe, refreshCafeIfChanged]);
 
   useEffect(() => {
     trackPageview(`/c/${slug}/t/${table}`, `${cafe.name || "Menu"}`);
@@ -113,6 +113,20 @@ export default function CafeTableMenu() {
   const canCheckout = orderingOn && !callEnded;
 
   if (!ready || loadingCafe || cafeSlug !== slug) return <Loading />;
+
+  if (!apiOnline && !items.length && !categories.length) {
+    return (
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <View style={{flex: 1, justifyContent: "center", padding: 24, gap: 12}}>
+          <Text style={{fontSize: 22, fontWeight: "800", color: colors.ink}}>{lang === "hi" ? "मेनू नहीं खुल पाया" : "Menu temporarily unavailable"}</Text>
+          <Text style={{color: colors.muted}}>{lang === "hi" ? "कनेक्शन जाँचें या कैफ़े स्टाफ से पूछें।" : "Check your connection or ask café staff. Ordering is paused until the live menu is available."}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void loadCafe(slug)} style={{minHeight: 44, justifyContent: "center"}}>
+            <Text style={{fontWeight: "800", textDecorationLine: "underline", color: colors.ink}}>{lang === "hi" ? "फिर कोशिश करें" : "Retry connection"}</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   const n = Number(table);
   if (!/^\d{1,3}$/.test(rawTable) || !Number.isInteger(n) || n < 1 || n > cafe.tableCount) {
@@ -230,7 +244,14 @@ export default function CafeTableMenu() {
         ) : null}
         <LastCallBanner enabled={cafe.lastCallEnabled} message={cafe.lastCallMessage} endsAt={cafe.lastCallEndsAt} />
         {!orderingOn ? <Text style={styles.paused}>{t(lang, "orderingPaused")}</Text> : null}
-        {!apiOnline ? <Text style={styles.paused}>{t(lang, "stale")}</Text> : null}
+        {!apiOnline ? (
+          <View>
+            <Text style={styles.paused}>{t(lang, "stale")}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void loadCafe(slug)} style={{minHeight: 44, justifyContent: "center", alignItems: "center"}}>
+              <Text style={{textDecorationLine: "underline", fontWeight: "700", color: colors.ink}}>{lang === "hi" ? "कनेक्शन फिर जाँचें" : "Retry connection"}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Section tabs, kept in step with the page on screen. */}
         {!q ? (
