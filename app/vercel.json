@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://cafeqred-api.vercel.app/:path*"
+      "destination": "https://cafeqr-api.vercel.app/:path*"
     },
     {
       "source": "/c/:slug",
