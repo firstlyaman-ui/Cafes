@@ -514,7 +514,8 @@ function parseCorsOrigins() {
   return raw
     .split(",")
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .concat("https://cafes.kedialabs.com");
 }
 
 /** Advisory in-memory rate limits (per isolate on serverless — not a global KV). */
