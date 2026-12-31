@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import { colors } from "@/lib/theme";
+import { usePrefersReducedMotion } from "@/components/motion";
 
 const PEEK = 28;
 const GAP = 10;
@@ -40,6 +41,7 @@ export function SwipePager({
   const [trackW, setTrackW] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const n = slides.length;
+  const reduceMotion = usePrefersReducedMotion();
   const slideW = trackW > 0 ? Math.max(200, trackW - PEEK) : 0;
   const stride = slideW + GAP;
 
@@ -60,7 +62,7 @@ export function SwipePager({
   const goTo = (i: number) => {
     const idx = Math.max(0, Math.min(n - 1, i));
     setPage(idx);
-    scrollRef.current?.scrollTo({ x: idx * stride, animated: true });
+    scrollRef.current?.scrollTo({ x: idx * stride, animated: !reduceMotion });
   };
 
   const webSnapStyle =
@@ -136,11 +138,11 @@ export function SwipePager({
             <Pressable
               key={s.key}
               onPress={() => goTo(i)}
-              hitSlop={10}
               accessibilityRole="tab"
               accessibilityState={{ selected: page === i }}
+              aria-selected={page === i}
               accessibilityLabel={`${accessibilityPrefix}: ${s.label}, ${i + 1} of ${n}`}
-              style={styles.dotHit}
+              style={({ pressed }) => [styles.dotHit, pressed && { opacity: 0.68 }]}
             >
               <View style={[styles.dot, page === i && styles.dotActive]} />
             </Pressable>
@@ -188,7 +190,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    flexWrap: "wrap",
+    gap: 6,
   },
   pageLabel: {
     fontSize: 11,
@@ -202,10 +205,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
+    flexWrap: "wrap",
+    flexShrink: 1,
   },
   dotHit: {
-    minWidth: 36,
-    minHeight: 36,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -213,11 +218,11 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.line,
+    backgroundColor: colors.controlLine,
   },
   dotActive: {
     width: 22,
-    backgroundColor: colors.gold,
+    backgroundColor: colors.goldText,
   },
   strip: {
     maxWidth: "100%",

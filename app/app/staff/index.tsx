@@ -171,6 +171,7 @@ function TableBillCard({
                 onPress={() => setMethod(m)}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: method === m }}
+                aria-checked={method === m}
                 style={[styles.payChip, method === m && styles.payChipOn]}
               >
                 <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
@@ -318,6 +319,7 @@ function Ticket({
               onPress={() => setMethod(m)}
               accessibilityRole="radio"
               accessibilityState={{ checked: method === m }}
+                aria-checked={method === m}
               style={[styles.payChip, method === m && styles.payChipOn]}
             >
               <Text style={[styles.payChipTxt, method === m && styles.payChipTxtOn]}>
@@ -696,7 +698,7 @@ const styles = StyleSheet.create({
   callDone: { minHeight: 44, minWidth: 64, paddingHorizontal: 12, borderRadius: 8, backgroundColor: colors.ink, alignItems: "center", justifyContent: "center" },
   callDoneTxt: { color: colors.white, fontWeight: "800" },
   acceptHint: { fontSize: 14, fontWeight: "700", color: colors.ink },
-  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "nowrap" },
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 16, flexWrap: "wrap" },
   k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.goldText, textTransform: "uppercase" },
   h: { fontSize: 28, fontWeight: "800", letterSpacing: 0.6, color: colors.ink, marginTop: 6 },
   sub: { color: colors.muted, marginTop: 6, fontWeight: "600" },
@@ -722,8 +724,8 @@ const styles = StyleSheet.create({
   },
   ticketTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   tid: { fontWeight: "800", letterSpacing: 1, color: colors.ink },
-  st: { backgroundColor: colors.ink, paddingHorizontal: 8, paddingVertical: 3 },
-  stTxt: { color: colors.goldText, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  st: { backgroundColor: colors.ink, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  stTxt: { color: colors.white, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
   table: { fontWeight: "800", color: colors.ink, fontSize: 13 },
   code: { fontSize: 16, fontWeight: "800", letterSpacing: 2, color: colors.gold },
   pinBox: {
@@ -734,9 +736,9 @@ const styles = StyleSheet.create({
     gap: 4,
     marginVertical: 4,
   },
-  pinLbl: { color: colors.goldText, fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
+  pinLbl: { color: colors.gold, fontSize: 10, fontWeight: "800", letterSpacing: 1.6 },
   pinId: { color: colors.white, fontSize: 14, fontWeight: "800", letterSpacing: 0.4 },
-  pinCode: { color: colors.goldText, fontSize: 28, fontWeight: "800", letterSpacing: 6, marginTop: 2 },
+  pinCode: { color: colors.gold, fontSize: 28, fontWeight: "800", letterSpacing: 6, marginTop: 2 },
   ago: { color: colors.muted, fontSize: 12 },
   line: { fontSize: 13, color: colors.ink },
   notes: { fontSize: 12, color: colors.muted, fontStyle: "italic" },
@@ -746,7 +748,7 @@ const styles = StyleSheet.create({
   payRow: { flexDirection: "row", gap: 8, marginTop: 8 },
   payChip: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius,

@@ -78,20 +78,20 @@ export function AddControl({
   if (qty > 0) {
     return (
       <View style={[styles.stepper, { backgroundColor: accent, borderColor: accent }]}>
-        <Pressable onPress={onLess} style={styles.stepBtn} accessibilityRole="button" accessibilityLabel={`One less ${name}`} hitSlop={6}>
+        <Pressable onPress={onLess} style={({ pressed }) => [styles.stepBtn, pressed && { opacity: 0.65 }]} accessibilityRole="button" accessibilityLabel={`One less ${name}`} hitSlop={6}>
           <Minus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>
         <Text style={[styles.stepQty, {color: accentForeground(accent)}]} accessibilityLiveRegion="polite">
           {qty}
         </Text>
-        <Pressable onPress={onAdd} style={styles.stepBtn} accessibilityRole="button" accessibilityLabel={`One more ${name}`} hitSlop={6}>
+        <Pressable onPress={onAdd} style={({ pressed }) => [styles.stepBtn, pressed && { opacity: 0.65 }]} accessibilityRole="button" accessibilityLabel={`One more ${name}`} hitSlop={6}>
           <Plus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>
       </View>
     );
   }
   return (
-    <Pressable onPress={onAdd} style={[styles.add, { borderColor: colors.controlLine }]} accessibilityRole="button" accessibilityLabel={`${label} ${name}`}>
+    <Pressable onPress={onAdd} style={({ pressed }) => [styles.add, { borderColor: colors.controlLine }, pressed && { opacity: 0.73 }]} accessibilityRole="button" accessibilityLabel={`${label} ${name}`}>
       <Text style={[styles.addTxt, { color: colors.ink }]}>{label.toUpperCase()}</Text>
       <Plus size={14} color={colors.ink} strokeWidth={2.75} />
     </Pressable>
@@ -518,7 +518,7 @@ const styles = StyleSheet.create({
   badge: { fontSize: 12, fontWeight: "700" },
   meta: { fontSize: 12, color: MENU.soft },
   soldOut: { fontSize: 12, fontWeight: "700", color: colors.danger },
-  side: { width: 92, alignItems: "center" },
+  side: { width: 108, alignItems: "center" },
   thumb: { width: 92, height: 80, borderRadius: 10, backgroundColor: "#F3EDE2" },
   addOnThumb: { marginTop: -16 },
 

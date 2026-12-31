@@ -34,7 +34,14 @@ export default function Root({ children }: { children: ReactNode }) {
             __html: `
               html, body, #root { height: 100%; background: #FAF8F5; }
               body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-              :focus-visible { outline: 2px solid #1C1917; outline-offset: 2px; }
+              :focus-visible { outline: 2px solid #805800 !important; outline-offset: 2px; box-shadow: 0 0 0 2px #fff !important; }
+              /* Web entrances never hide the server-rendered page. */
+              @keyframes cafe-enter { from { opacity: .88; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+              @media (prefers-reduced-motion: no-preference) {
+                [data-cafe-motion="enter"] { animation: cafe-enter 200ms ease-out; }
+              }
+              /* Keyboard focus remains visible on dark and light controls. */
+              @media (prefers-reduced-motion: reduce) { html, body, * { scroll-behavior: auto !important; } }
               body { margin: 0; font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
               h1, h2, .font-display { font-family: Fraunces, Georgia, "Times New Roman", serif; }
               input, textarea, button { font-family: inherit; }

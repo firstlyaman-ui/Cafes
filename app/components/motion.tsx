@@ -12,14 +12,14 @@ type Entering = BaseAnimationBuilder | EntryOrExitLayoutType;
 
 /** Soft opacity fade — RareUI-quiet. */
 export function softFade(delayMs = 0): Entering {
-  return FadeIn.duration(520).delay(delayMs);
+  return FadeIn.duration(200).delay(Math.min(delayMs, 180));
 }
 
-/** Gentle fade + short rise for staggered cards (starts ~10px below). */
+/** Gentle fade + short rise for staggered cards, with a bounded delay. */
 export function softFadeUp(delayMs = 0): Entering {
-  return FadeInDown.duration(480)
-    .delay(delayMs)
-    .withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] });
+  return FadeInDown.duration(240)
+    .delay(Math.min(delayMs, 180))
+    .withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] });
 }
 
 /** Reanimated system flag + AccessibilityInfo / CSS prefers-reduced-motion. */
@@ -62,6 +62,12 @@ export function MotionView({
   style?: React.ComponentProps<typeof Animated.View>["style"];
 }) {
   const reduce = usePrefersReducedMotion();
+  // Reanimated's web SSR adds visibility:hidden for an entering animation.
+  // Keep the initial web DOM visible even when reduced motion means the
+  // browser will never run that animation; use a CSS media query instead.
+  if (Platform.OS === "web") {
+    return <Animated.View style={style} {...(entering ? { dataSet: { cafeMotion: "enter" } } : {}) as any}>{children}</Animated.View>;
+  }
   if (reduce || !entering) {
     return <Animated.View style={style}>{children}</Animated.View>;
   }

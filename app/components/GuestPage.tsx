@@ -88,12 +88,16 @@ export function MainBtn({
     <Pressable
       onPress={go}
       disabled={disabled || busy}
-      style={({ pressed }) => [styles.main, { backgroundColor: accent }, (disabled || busy) && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}
+      style={({ pressed }) => [styles.main, { backgroundColor: accent }, (disabled || busy) && { opacity: 0.66 }, pressed && { opacity: 0.85 }]}
       accessibilityRole="button"
       accessibilityLabel={sub ? `${label}. ${sub}` : label}
-      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+      accessibilityState={{ disabled: !!disabled || !!busy, busy: !!busy }}
+      aria-busy={!!busy}
     >
-      {busy ? <ActivityIndicator color={accentForeground(accent)} /> : <Text style={[styles.mainTxt, {color: accentForeground(accent)}]}>{label}</Text>}
+      <View style={styles.mainLabel}>
+        {busy ? <ActivityIndicator color={accentForeground(accent)} accessibilityElementsHidden importantForAccessibility="no" /> : null}
+        <Text style={[styles.mainTxt, {color: accentForeground(accent)}]}>{label}</Text>
+      </View>
       {sub && !busy ? <Text style={[styles.mainSub, {color: accentForeground(accent)}]}>{sub}</Text> : null}
     </Pressable>
   );
@@ -155,7 +159,7 @@ export const guestStyles = StyleSheet.create({
   input: {
     minHeight: 46,
     borderWidth: 1,
-    borderColor: MENU.edge,
+    borderColor: colors.controlLine,
     borderRadius: 12,
     paddingHorizontal: 14,
     fontSize: 16,
@@ -185,7 +189,8 @@ const styles = StyleSheet.create({
   paperHead: { fontFamily: MENU.serif, fontSize: 18, fontWeight: "700", color: colors.ink },
   footer: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, backgroundColor: MENU.table, borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#CFC5B4" },
   main: { minHeight: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", paddingHorizontal: 18, paddingVertical: 8 },
-  mainTxt: { color: colors.white, fontSize: 17, fontWeight: "800" },
+  mainLabel: { flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", maxWidth: "100%" },
+  mainTxt: { color: colors.white, fontSize: 17, fontWeight: "800", textAlign: "center", flexShrink: 1 },
   mainSub: { color: "rgba(255,255,255,0.85)", fontSize: 12.5, marginTop: 2, textAlign: "center" },
   second: {
     flexDirection: "row",

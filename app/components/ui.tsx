@@ -21,7 +21,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { borderWidth, colors, radius, shadow, type } from "@/lib/theme";
+import { accentForeground, borderWidth, colors, radius, shadow, type } from "@/lib/theme";
 import { Minus, Plus } from "@/components/Icon";
 
 export function Screen({
@@ -87,6 +87,7 @@ export function Btn({
   variant = "dark",
   accent,
   disabled,
+  busy = false,
   style,
   right,
   pressScale = false,
@@ -97,29 +98,32 @@ export function Btn({
   variant?: "dark" | "gold" | "gray" | "outline" | "ghost";
   accent?: string;
   disabled?: boolean;
+  busy?: boolean;
   style?: ViewStyle;
   right?: React.ReactNode;
   /** Gentle scale on press (opt-in; landing CTAs). Staff/owner keep default opacity. */
   pressScale?: boolean;
 }) {
   const gold = accent || colors.gold;
+  const inactive = !!disabled || busy;
   const map = {
     dark: { bg: colors.dark, fg: colors.white, bd: colors.ink },
-    gold: { bg: gold, fg: colors.ink, bd: colors.ink },
-    gray: { bg: colors.grayBtn, fg: gold, bd: colors.ink },
-    outline: { bg: colors.white, fg: colors.ink, bd: colors.ink },
+    gold: { bg: gold, fg: accentForeground(gold), bd: colors.ink },
+    gray: { bg: colors.grayBtn, fg: colors.white, bd: colors.ink },
+    outline: { bg: colors.white, fg: colors.ink, bd: colors.controlLine },
     ghost: { bg: "transparent", fg: colors.muted, bd: "transparent" },
   }[variant];
-  const { animatedStyle, setPressed, active } = usePressScale(!!pressScale);
+  const { animatedStyle, setPressed, active } = usePressScale(!!pressScale && !inactive);
   const body = (
     <Animated.View
       style={[
         styles.btn,
-        { backgroundColor: map.bg, borderColor: map.bd, opacity: disabled ? 0.45 : 1 },
+        { backgroundColor: map.bg, borderColor: map.bd, opacity: inactive ? 0.66 : 1 },
         style,
         active ? animatedStyle : null,
       ]}
     >
+      {busy ? <ActivityIndicator color={map.fg} accessibilityElementsHidden importantForAccessibility="no" /> : null}
       <Text style={[styles.btnText, { color: map.fg }]}>{label}</Text>
       {right}
     </Animated.View>
@@ -131,7 +135,7 @@ export function Btn({
   const pressHandlers = active
     ? { onPressIn: () => setPressed(true), onPressOut: () => setPressed(false) }
     : {};
-  if (href && !disabled) {
+  if (href && !inactive) {
     if (/^https?:\/\//i.test(href)) {
       return (
         <Pressable
@@ -161,8 +165,10 @@ export function Btn({
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={inactive}
       accessibilityRole="button"
+      accessibilityState={{ disabled: inactive, busy }}
+      aria-busy={busy}
       accessibilityLabel={label}
       style={pressStyle}
       {...pressHandlers}
@@ -204,7 +210,8 @@ export function Chip({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
-      style={[styles.chip, active && { backgroundColor: colors.ink, borderColor: colors.ink }]}
+      aria-pressed={!!active}
+      style={({ pressed }) => [styles.chip, active && { backgroundColor: colors.ink, borderColor: colors.ink }, pressed && { opacity: 0.76 }]}
     >
       <Text style={[styles.chipText, active && { color: colors.white }]}>{label}</Text>
     </Pressable>
@@ -223,7 +230,7 @@ export function Tag({
   accent?: string;
 }) {
   const bg = gold ? accent || colors.gold : dark ? colors.ink : colors.white;
-  const fg = gold || !dark ? colors.ink : colors.white;
+  const fg = gold ? accentForeground(bg) : !dark ? colors.ink : colors.white;
   return (
     <View
       style={[
@@ -238,7 +245,7 @@ export function Tag({
 
 export function Loading() {
   return (
-    <View style={styles.loading}>
+    <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Loading" accessibilityState={{ busy: true }} aria-busy>
       <ActivityIndicator color={colors.ink} />
       <Text style={{ color: colors.muted, marginTop: 12, letterSpacing: 2, textTransform: "uppercase", fontSize: 11 }}>
         Loading…
@@ -310,17 +317,17 @@ export function Stepper({
 }) {
   return (
     <View style={styles.stepper}>
-      <Pressable onPress={onDec} accessibilityRole="button" accessibilityLabel="Decrease" style={styles.stepBtn}>
+      <Pressable onPress={onDec} accessibilityRole="button" accessibilityLabel="Decrease" style={({ pressed }) => [styles.stepBtn, pressed && { opacity: 0.72 }]}>
         <Minus size={16} color={colors.ink} strokeWidth={2.25} />
       </Pressable>
       <View style={styles.stepMid}>
-        <Text style={styles.stepQty}>{qty}</Text>
+        <Text style={styles.stepQty} accessibilityLiveRegion="polite">{qty}</Text>
       </View>
       <Pressable
         onPress={onInc}
         accessibilityRole="button"
         accessibilityLabel="Increase"
-        style={[styles.stepBtn, styles.stepPlus]}
+        style={({ pressed }) => [styles.stepBtn, styles.stepPlus, pressed && { opacity: 0.72 }]}
       >
         <Plus size={16} color={colors.ink} strokeWidth={2.25} />
       </Pressable>
@@ -330,7 +337,7 @@ export function Stepper({
 
 export function AddBtn({ onPress, label = "+ ADD" }: { onPress: () => void; label?: string }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.addBtn}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.76 }]}>
       <Text style={styles.addTxt}>{label}</Text>
     </Pressable>
   );
@@ -346,7 +353,7 @@ export function Toggle({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="switch" accessibilityState={{ checked: on }} accessibilityLabel={label} style={[styles.toggle, on && { backgroundColor: colors.ink }]}>
+    <Pressable onPress={onPress} accessibilityRole="switch" accessibilityState={{ checked: on }} aria-checked={on} accessibilityLabel={label} style={({ pressed }) => [styles.toggle, on && { backgroundColor: colors.ink }, pressed && { opacity: 0.76 }]}>
       <Text style={[styles.toggleTxt, on && { color: colors.white }]}>{label}</Text>
     </Pressable>
   );
@@ -379,7 +386,8 @@ const styles = StyleSheet.create({
   brandName: { fontSize: 16, fontWeight: "800", letterSpacing: 2, color: colors.ink, textTransform: "uppercase" },
   btn: {
     minHeight: 48,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
     borderWidth,
@@ -389,21 +397,22 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   btnText: {
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1.8,
-    textTransform: "uppercase",
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    textAlign: "center",
+    flexShrink: 1,
   },
   fieldLabel: {
-    fontSize: 11,
-    letterSpacing: 1.8,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "700",
-    textTransform: "uppercase",
     color: colors.muted,
   },
   input: {
     borderWidth,
-    borderColor: colors.line,
+    borderColor: colors.controlLine,
     borderRadius: radius,
     minHeight: 48,
     paddingHorizontal: 12,
@@ -415,7 +424,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     borderWidth,
-    borderColor: colors.line,
+    borderColor: colors.controlLine,
     borderRadius: 999,
     backgroundColor: colors.white,
     alignItems: "center",
@@ -424,11 +433,10 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   chipText: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.1,
     color: colors.ink,
-    textTransform: "uppercase",
   },
   tag: {
     paddingHorizontal: 8,
@@ -501,20 +509,19 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
   },
   toggle: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 12,
     borderWidth,
-    borderColor: colors.line,
+    borderColor: colors.controlLine,
     borderRadius: 999,
     backgroundColor: colors.white,
     alignItems: "center",
     justifyContent: "center",
   },
   toggleTxt: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.1,
     color: colors.ink,
   },
 });

@@ -3,6 +3,7 @@ import React from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { BagLines } from "@/components/BagLines";
+import { usePrefersReducedMotion } from "@/components/motion";
 import { cartTotals, money, waitCopy } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { hapticLight } from "@/lib/haptics";
@@ -13,12 +14,13 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
   const { cart, items, cafe, cartTable } = useStore();
   const cur = cafe.currency || "USD";
   const { width } = useWindowDimensions();
+  const reduceMotion = usePrefersReducedMotion();
   const drawerW = Math.min(420, width);
   const totals = cartTotals(cart, items, cafe);
   const accent = cafe.accentColor || colors.gold;
 
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType={reduceMotion ? "none" : "slide"} onRequestClose={onClose}>
       <View style={styles.bak}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false} focusable={false} />
         <View role="dialog" accessibilityLabel="Your order" accessibilityViewIsModal style={[styles.sheet, { width: drawerW }]}>
@@ -30,7 +32,7 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
                 {totals.count} item{totals.count === 1 ? "" : "s"} · ready in about {waitCopy(totals.wait)}
               </Text>
             </View>
-            <Pressable onPress={onClose} accessibilityLabel="Close" style={styles.x}>
+            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={({ pressed }) => [styles.x, pressed && { opacity: 0.76 }]}>
               <X size={20} color={colors.ink} strokeWidth={2.25} />
             </Pressable>
           </View>
@@ -47,8 +49,9 @@ export function CartDrawer({ open, onClose, table }: { open: boolean; onClose: (
               router.push({ pathname: "/checkout", params: { table: t, slug: cafe.slug } } as any);
             }}
             disabled={!cart.length}
-            style={[styles.cta, { backgroundColor: accent }, !cart.length && { opacity: 0.4 }]}
+            style={({ pressed }) => [styles.cta, { backgroundColor: accent }, !cart.length && { opacity: 0.66 }, pressed && { opacity: 0.84 }]}
             accessibilityRole="button"
+            accessibilityState={{ disabled: !cart.length }}
             accessibilityLabel={`Review order, ${money(totals.total, cur)}`}
           >
             <Text style={[styles.ctaTxt, {color: accentForeground(accent)}]}>Review order</Text>

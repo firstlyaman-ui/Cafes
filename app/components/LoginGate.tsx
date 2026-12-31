@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
-import { BrandMark, Btn, Kicker } from "@/components/ui";
+import { Banner, BrandMark, Btn, Kicker } from "@/components/ui";
 import { hapticError, hapticSuccess } from "@/lib/haptics";
 import { borderWidth, colors, radius, shadow } from "@/lib/theme";
 
@@ -54,8 +54,8 @@ export function LoginGate({
     <View style={styles.wrap}>
       <View style={[styles.card, shadow.hard]}>
         <BrandMark />
-        <Kicker color={colors.gold}>{role === "owner" ? "Owner app" : "Staff app"}</Kicker>
-        <Text style={styles.title}>{title}</Text>
+        <Kicker color={colors.goldText}>{role === "owner" ? "Owner app" : "Staff app"}</Kicker>
+        <Text style={styles.title} accessibilityRole="header">{title}</Text>
         <Text style={styles.hint}>Sign in with the credentials assigned by your café administrator. The public demo does not access staff or owner accounts.</Text>
 
         <Text style={styles.lbl}>Cafe User ID</Text>
@@ -94,9 +94,9 @@ export function LoginGate({
           onSubmitEditing={() => void submit()}
         />
 
-        {err ? <Text style={styles.err}>{err}</Text> : <View style={{ height: 18 }} />}
+        {err ? <Banner kind="err">{err}</Banner> : <View style={{ height: 18 }} />}
 
-        <Btn label={busy ? "Signing in…" : "Sign in"} onPress={() => void submit()} disabled={busy} variant="gold" />
+        <Btn label={busy ? "Signing in…" : "Sign in"} onPress={() => void submit()} busy={busy} variant="gold" />
       </View>
     </View>
   );
@@ -108,16 +108,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
+    padding: 16,
   },
   card: {
     width: "100%",
     maxWidth: 420,
     backgroundColor: colors.white,
     borderWidth,
-    borderColor: colors.ink,
+    borderColor: colors.line,
     borderRadius: radius,
-    padding: 24,
+    padding: 20,
     gap: 6,
   },
   title: {
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
     color: colors.ink,
   },
-  hint: { color: colors.muted, fontSize: 13, marginBottom: 10, marginTop: 4 },
+  hint: { color: colors.muted, fontSize: 14, lineHeight: 20, marginBottom: 10, marginTop: 4 },
   lbl: {
     marginTop: 10,
     fontSize: 11,
@@ -138,13 +138,13 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth,
-    borderColor: colors.ink,
-    backgroundColor: colors.bg,
+    borderColor: colors.controlLine,
+    borderRadius: 10,
+    backgroundColor: colors.white,
     minHeight: 48,
     paddingHorizontal: 12,
     fontSize: 16,
     fontWeight: "600",
     color: colors.ink,
   },
-  err: { color: colors.danger, fontWeight: "700", marginVertical: 8 },
 });

@@ -1240,8 +1240,8 @@ export default function Owner() {
 
 const styles = StyleSheet.create({
   h2: { fontSize: 16, fontWeight: "800", color: colors.ink, marginBottom: 6 },
-  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 20, flexWrap: "nowrap" },
-  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.gold, textTransform: "uppercase" },
+  top: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 20, flexWrap: "wrap" },
+  k: { fontSize: 11, fontWeight: "800", letterSpacing: 2, color: colors.goldText, textTransform: "uppercase" },
   h: { fontSize: 28, fontWeight: "800", letterSpacing: 0.2, color: colors.ink, marginTop: 6 },
   card: {
     backgroundColor: colors.white,
@@ -1321,8 +1321,10 @@ const styles = StyleSheet.create({
   qrTable: { fontWeight: "800", letterSpacing: 1.2, color: colors.ink },
   qrUrl: { fontSize: 10, color: colors.muted, textAlign: "center" },
   availBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth,
-    borderColor: colors.line,
+    borderColor: colors.controlLine,
     borderRadius: radius,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -1330,7 +1332,7 @@ const styles = StyleSheet.create({
   },
   availTxt: { fontSize: 10, fontWeight: "800", letterSpacing: 0.8, color: colors.ink, textTransform: "uppercase" },
   swipeHint: { fontSize: 11, fontWeight: "700", letterSpacing: 0.6, color: colors.muted, marginTop: -4, marginBottom: 4 },
-  carouselKicker: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.gold, textTransform: "uppercase", marginBottom: 6 },
+  carouselKicker: { fontSize: 10, fontWeight: "800", letterSpacing: 1.4, color: colors.goldText, textTransform: "uppercase", marginBottom: 6 },
   carouselTitle: { fontSize: 20, fontWeight: "800", color: colors.ink, letterSpacing: 0.2 },
   carouselMeta: { fontSize: 12, color: colors.muted, marginTop: 4, fontWeight: "600" },
   carouselChips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
