@@ -58,6 +58,9 @@ export default function CafeTableMenu() {
 
   useFocusEffect(
     useCallback(() => {
+      // Wait for the stored cafe bootstrap. Otherwise its later default-slug
+      // request can supersede a cold QR navigation to a different cafe.
+      if (!ready) return;
       let alive = true;
       setLoadingCafe(true);
       void (async () => {
@@ -67,7 +70,7 @@ export default function CafeTableMenu() {
       return () => {
         alive = false;
       };
-    }, [slug, loadCafe]),
+    }, [ready, slug, loadCafe]),
   );
 
   // Check for menu changes once a minute while the page is on screen.

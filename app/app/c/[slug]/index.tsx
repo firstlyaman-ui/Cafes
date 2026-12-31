@@ -19,6 +19,9 @@ export default function PickTable() {
 
   useFocusEffect(
     useCallback(() => {
+      // Wait for the stored cafe bootstrap. Otherwise its later default-slug
+      // request can supersede a cold QR navigation to a different cafe.
+      if (!ready) return;
       let alive = true;
       setLoading(true);
       void (async () => {
@@ -28,7 +31,7 @@ export default function PickTable() {
       return () => {
         alive = false;
       };
-    }, [slug, loadCafe]),
+    }, [ready, slug, loadCafe]),
   );
 
   if (!ready || loading || cafeSlug !== slug) return <Loading />;
