@@ -1,9 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 import Animated, {
   FadeIn,
   FadeInDown,
   useReducedMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+  withSpring,
+  cancelAnimation,
   type BaseAnimationBuilder,
   type EntryOrExitLayoutType,
 } from "react-native-reanimated";
@@ -76,4 +82,34 @@ export function MotionView({
       {children}
     </Animated.View>
   );
+}
+
+/** An acknowledgement of an actual changed value, not an ongoing indicator.
+ * First render stays fully visible, including SSR and reduced-motion devices.
+ */
+export function MotionPulse({
+  value, children, style,
+}: {
+  value: string | number;
+  children: React.ReactNode;
+  style?: React.ComponentProps<typeof Animated.View>["style"];
+}) {
+  const reduce = usePrefersReducedMotion();
+  const previous = useRef(value);
+  const scale = useSharedValue(1);
+  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  useEffect(() => {
+    const changed = previous.current !== value;
+    previous.current = value;
+    cancelAnimation(scale);
+    scale.value = 1;
+    if (changed && !reduce) {
+      scale.value = withSequence(
+        withTiming(0.96, { duration: 55 }),
+        withSpring(1, { damping: 16, stiffness: 240, mass: 0.68 })
+      );
+    }
+    return () => cancelAnimation(scale);
+  }, [value, reduce, scale]);
+  return <Animated.View style={[style, animated]}>{children}</Animated.View>;
 }

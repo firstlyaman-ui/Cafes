@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { Banner, BrandMark, Btn, Kicker, Screen } from "@/components/ui";
 import { colors } from "@/lib/theme";
+import { MotionPulse, MotionView, softFadeUp } from "@/components/motion";
+import { Check } from "@/components/Icon";
 
 // Fictional catalogue, deliberately independent of live cafe slugs, cart and APIs.
 const menu = [
@@ -31,9 +33,9 @@ export default function PublicDemo() {
             <Text style={{fontSize: 19, fontWeight: "700", color: colors.ink}}>{item.name}</Text>
             <Text style={{color: colors.ink}}>{money(item.price)}</Text>
             <View style={{flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10}}>
-              <Btn label={"Remove " + item.name} variant="outline" disabled={!qty[item.id]} onPress={() => change(item.id, -1)} />
-              <Text accessibilityLiveRegion="polite" style={{fontWeight:"700"}}>{qty[item.id] || 0}</Text>
-              <Btn label={"Add " + item.name} disabled={(qty[item.id] || 0) >= 20} onPress={() => change(item.id, 1)} />
+              <Btn label={"Remove " + item.name} pressScale variant="outline" disabled={!qty[item.id]} onPress={() => change(item.id, -1)} />
+              <MotionPulse value={qty[item.id] || 0}><View style={{height: 42, minWidth: 42, backgroundColor: colors.wash, borderRadius: 21, alignItems: "center", justifyContent: "center"}}><Text accessibilityLiveRegion="polite" style={{fontWeight:"800", color: colors.ink}}>{qty[item.id] || 0}</Text></View></MotionPulse>
+              <Btn label={"Add " + item.name} pressScale disabled={(qty[item.id] || 0) >= 20} onPress={() => change(item.id, 1)} />
             </View>
           </View>
         ))}
@@ -41,9 +43,9 @@ export default function PublicDemo() {
       <View style={{gap: 8, borderWidth: 1, borderColor: colors.ink, borderRadius: 12, padding: 16, backgroundColor: colors.white}}>
         <Text>Subtotal: {money(subtotal)}</Text>
         <Text>Illustrative tax (5%): {money(tax)}</Text>
-        <Text style={{fontSize: 22, fontWeight:"800"}}>Sample total: {money(subtotal + tax)}</Text>
-        <Btn label="Simulate order review" disabled={!subtotal} onPress={() => setReviewed(true)} />
-        {reviewed ? <Text accessibilityLiveRegion="polite" style={{color: colors.ink}}>Sample order reviewed. Nothing has been sent to a kitchen.</Text> : null}
+        <MotionPulse value={subtotal + tax}><Text accessibilityLiveRegion="polite" style={{fontSize: 22, fontWeight:"800", color: colors.ink}}>Sample total: {money(subtotal + tax)}</Text></MotionPulse>
+        <Btn label="Simulate order review" pressScale disabled={!subtotal} onPress={() => setReviewed(true)} />
+        {reviewed ? <MotionView entering={softFadeUp()} style={{flexDirection: "row", alignItems: "center", gap: 10, padding: 12, backgroundColor: colors.readySoft, borderWidth: 1, borderColor: colors.ready, borderRadius: 12}}><Check size={20} color={colors.ready} strokeWidth={2.5}/><Text accessibilityLiveRegion="polite" style={{color: colors.ink, flex: 1, lineHeight: 21}}>Sample order reviewed. Nothing has been sent to a kitchen.</Text></MotionView> : null}
         <Btn label="Reset sample" variant="outline" onPress={() => { setQty({}); setReviewed(false); }} />
         <Btn label="Back to Cafes" variant="ghost" href="/" />
       </View>

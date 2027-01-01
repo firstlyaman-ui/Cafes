@@ -8,6 +8,7 @@ import { trackPageview } from "@/lib/google";
 import { GuestScreen, guestStyles, MainBtn, OrderLine, Paper, SecondBtn, SumRow, TextLink } from "@/components/GuestPage";
 import { CallButtons } from "@/components/GuestTools";
 import { Check } from "@/components/Icon";
+import { MotionPulse } from "@/components/motion";
 import { MENU } from "@/components/RealMenu";
 import { Loading } from "@/components/ui";
 import { t, type StringKey } from "@/lib/i18n";
@@ -16,7 +17,7 @@ import { saveGuestOrder } from "@/lib/guestOrders";
 import { hapticMedium } from "@/lib/haptics";
 import { shareReceipt } from "@/lib/share";
 import { useStore } from "@/lib/store";
-import { colors } from "@/lib/theme";
+import { accentForeground, colors } from "@/lib/theme";
 import type { OrderStatus } from "@/lib/types";
 
 const STEPS: OrderStatus[] = ["new", "preparing", "ready"];
@@ -203,14 +204,18 @@ export default function OrderStatusScreen() {
 
       {/* Where the order is. */}
       {!cancelled && statusOn && idx >= 0 ? (
-        <View style={styles.track} accessibilityLiveRegion="polite">
+        <View style={styles.track} accessibilityLiveRegion="polite" accessibilityLabel={headline}>
+          <View style={styles.trackLine} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no" />
           {STEPS.map((s, i) => {
             const done = i <= idx;
+            const current = i === idx;
             return (
-              <View key={s} style={styles.stepWrap}>
-                <View style={[styles.dot, done && { backgroundColor: accent, borderColor: accent }]}>
-                  {done ? <Check size={14} color={colors.white} strokeWidth={3} /> : null}
-                </View>
+              <View key={s} style={styles.stepWrap} accessibilityState={{ selected: current }}>
+                <MotionPulse value={current ? "current" : done ? "done" : "pending"} style={[styles.dotHalo, current && { borderColor: accent }]}>
+                  <View style={[styles.dot, done && { backgroundColor: accent, borderColor: accent }]}>
+                    {done ? <Check size={14} color={accentForeground(accent)} strokeWidth={3} /> : <Text style={{fontSize: 11, color: MENU.soft}}>{i + 1}</Text>}
+                  </View>
+                </MotionPulse>
                 <Text style={[styles.stepTxt, done && { color: colors.ink, fontWeight: "800" }]}>{t(lang, STEP_KEY[s])}</Text>
               </View>
             );
@@ -292,7 +297,9 @@ export default function OrderStatusScreen() {
 
 const styles = StyleSheet.create({
   track: { flexDirection: "row", justifyContent: "space-between", backgroundColor: MENU.paper, borderRadius: 14, borderWidth: 1, borderColor: MENU.edge, padding: 14 },
+  trackLine: { position: "absolute", left: "20%", right: "20%", height: 2, top: 34, backgroundColor: MENU.edge },
   stepWrap: { flex: 1, alignItems: "center", gap: 6 },
+  dotHalo: { padding: 5, borderRadius: 20, borderWidth: 1.5, borderColor: "transparent", backgroundColor: MENU.paper },
   dot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: MENU.leader, alignItems: "center", justifyContent: "center", backgroundColor: MENU.paper },
   stepTxt: { fontSize: 13, color: MENU.soft, textAlign: "center" },
   codeBox: { backgroundColor: colors.ink, borderRadius: 14, padding: 18, alignItems: "center", gap: 4 },

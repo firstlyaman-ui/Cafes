@@ -17,6 +17,7 @@ import { ChevronLeft, ChevronRight, Minus, Plus } from "@/components/Icon";
 import { comboLine } from "@/lib/combo";
 import { money, tableLabel } from "@/lib/format";
 import { categoryName, itemDescription, itemName, t, vegKind } from "@/lib/i18n";
+import { MotionPulse } from "@/components/motion";
 import { accentForeground, colors, fonts } from "@/lib/theme";
 import type { MenuCategory, MenuItem, MenuLang } from "@/lib/types";
 
@@ -81,9 +82,11 @@ export function AddControl({
         <Pressable onPress={onLess} style={({ pressed }) => [styles.stepBtn, pressed && { opacity: 0.65 }]} accessibilityRole="button" accessibilityLabel={`One less ${name}`} hitSlop={6}>
           <Minus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>
-        <Text style={[styles.stepQty, {color: accentForeground(accent)}]} accessibilityLiveRegion="polite">
-          {qty}
-        </Text>
+        <MotionPulse value={qty}>
+          <Text style={[styles.stepQty, {color: accentForeground(accent)}]} accessibilityLiveRegion="polite">
+            {qty}
+          </Text>
+        </MotionPulse>
         <Pressable onPress={onAdd} style={({ pressed }) => [styles.stepBtn, pressed && { opacity: 0.65 }]} accessibilityRole="button" accessibilityLabel={`One more ${name}`} hitSlop={6}>
           <Plus size={16} color={accentForeground(accent)} strokeWidth={2.5} />
         </Pressable>

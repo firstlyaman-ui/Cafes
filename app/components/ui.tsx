@@ -19,6 +19,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withTiming,
+  withSpring,
 } from "react-native-reanimated";
 
 import { accentForeground, borderWidth, colors, radius, shadow, type } from "@/lib/theme";
@@ -75,7 +76,7 @@ function usePressScale(enabled: boolean) {
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const setPressed = (pressed: boolean) => {
     if (!enabled || reduce) return;
-    scale.value = withTiming(pressed ? 0.97 : 1, { duration: pressed ? 90 : 140 });
+    scale.value = pressed ? withTiming(0.97, { duration: 85 }) : withSpring(1, { stiffness: 250, damping: 18, mass: 0.7 });
   };
   return { animatedStyle, setPressed, active: enabled && !reduce };
 }
